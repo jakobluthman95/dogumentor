@@ -57,8 +57,8 @@ func Init(args []string) error {
 		}
 	}
 
-	fmt.Println("mdv works fully without Notion or GitHub: those questions are only for")
-	fmt.Println("publishing (mdv notion, mdv share). Press enter to skip them.")
+	fmt.Println("mdv works fully without Notion or GitHub. Connecting them is optional and")
+	fmt.Println("only lets you push or share single docs later. Nothing is uploaded now.")
 	fmt.Println()
 	if exists {
 		fmt.Printf("Updating %s. Press enter to keep a value.\n\n", term.Tildify(path))
@@ -85,12 +85,22 @@ func Init(args []string) error {
 		fmt.Println(term.DimStyle.Render("  note: MDV_DIR is also set in your shell, which takes priority over the file"))
 	}
 
-	askToken(values, current, fromShell, "NOTION_API_TOKEN",
-		"Notion: paste an integration token (https://www.notion.so/profile/integrations)",
-		"use the ntn CLI instead", notion.CheckAccess)
-	askToken(values, current, fromShell, "GITHUB_TOKEN",
-		"GitHub: paste a token with gist read/write access (https://github.com/settings/personal-access-tokens)",
-		"use the gh CLI instead", share.CheckAccess)
+	askPublishing(values, current, fromShell, publishing{
+		name:     "Notion",
+		question: "Connect Notion, so you can push docs to it later with mdv notion? (optional)",
+		key:      "NOTION_API_TOKEN",
+		intro:    "Notion: paste an integration token (https://www.notion.so/profile/integrations)",
+		cli:      "ntn",
+		check:    notion.CheckAccess,
+	})
+	askPublishing(values, current, fromShell, publishing{
+		name:     "GitHub",
+		question: "Connect GitHub, so you can share docs by secret link later with mdv share? (optional)",
+		key:      "GITHUB_TOKEN",
+		intro:    "GitHub: paste a token with gist read/write access (https://github.com/settings/personal-access-tokens)",
+		cli:      "gh",
+		check:    share.CheckAccess,
+	})
 
 	if exists && sameValues(current, values) {
 		fmt.Println("\nNothing changed.")
@@ -109,9 +119,8 @@ func Init(args []string) error {
 	}
 	fmt.Println(term.DimStyle.Render(`
 Next:
-  mdv doctor     check everything
-  pnpx skills add git@github.com:jakobluthman95/mdv.git --skill mdv-docs --global
-                 teach your AI agent to use mdv`))
+  mdv skill install   teach your AI agent to use mdv
+  mdv doctor          check everything`))
 	return nil
 }
 
@@ -121,10 +130,43 @@ const initUsage = `Usage:
   mdv init --edit   open the settings file in $EDITOR (created from the
                     built-in template if it doesn't exist)
 
-mdv works fully without Notion or GitHub; their questions are only for
-publishing (mdv notion, mdv share) and can be skipped. Without tokens, mdv
-uses the ntn and gh CLIs when they are installed.
+mdv works fully without Notion or GitHub. Connecting them is optional: init
+asks whether to connect each one, and only then how (a token, or the ntn / gh
+CLI). Connecting uploads nothing; you push or share single docs later, and
+every push or share asks first.
 Running it again shows the current values and lets you change them.`
+
+type publishing struct {
+	name, question, key, intro, cli string
+	check                           func() (term.Access, string)
+}
+
+func askYesNo(question string) bool {
+	fmt.Printf("%s [y/N] ", question)
+	a := strings.ToLower(readLine())
+	return a == "y" || a == "yes"
+}
+
+func askPublishing(values, current map[string]string, fromShell map[string]bool, p publishing) {
+	if current[p.key] != "" || fromShell[p.key] {
+		askToken(values, current, fromShell, p.key, p.intro, "use the "+p.cli+" CLI instead", p.check)
+		return
+	}
+	fmt.Println()
+	if state, detail := p.check(); state == term.AccessOK {
+		fmt.Printf("%s is already set up: %s.\n", p.name, detail)
+		if askYesNo("Use an API token instead?") {
+			askToken(values, current, fromShell, p.key, p.intro, "keep using the "+p.cli+" CLI", p.check)
+		}
+		return
+	}
+	if !askYesNo(p.question) {
+		delete(values, p.key)
+		fmt.Println(term.DimStyle.Render("  · " + p.name + " skipped. Run mdv init again any time to set it up."))
+		return
+	}
+	askToken(values, current, fromShell, p.key, p.intro, "use the "+p.cli+" CLI instead", p.check)
+}
 
 // askToken asks for one token, hidden, and checks it right away.
 func askToken(values, current map[string]string, fromShell map[string]bool, key, intro, fallback string, check func() (term.Access, string)) {
