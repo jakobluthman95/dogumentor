@@ -88,7 +88,12 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 mdv init
 ```
 
-It asks for the docs folder, a Notion token and a GitHub token, and checks each token right away. Every question can be skipped: without tokens, mdv uses the `ntn` and `gh` CLIs instead (see [Configuration](#configuration) for how to get either). It writes `~/.config/mdv/.env`, readable only by you. Run it again any time to change a value. `mdv init --edit` opens the file in your editor instead.
+It asks for the docs folder, then whether to connect Notion and GitHub. **Both are optional:** answer no and mdv works fully without them.
+- Connecting uploads nothing. It only makes `mdv notion push` and `mdv share` possible later, one doc at a time, and every push or share asks first.
+- If you answer yes, you choose how to connect: paste a token (checked right away), or use the `ntn` / `gh` CLI. See [Configuration](#configuration).
+- If one of those CLIs is already logged in, init says so and only offers a token as an alternative.
+
+It writes `~/.config/mdv/.env`, readable only by you. Run it again any time to change your answers. `mdv init --edit` opens the file in your editor instead.
 
 **4. Give your agent the skill.** This is the step that makes mdv useful to an agent:
 
@@ -98,7 +103,7 @@ mdv skill install
 
 The skill is built into the mdv binary, so it always matches your mdv version. This installs it for Claude Code (`~/.claude/skills/mdv-docs`). Use `--dir` for another agent's skills folder. To install it into several agents at once, use the skills CLI instead. See [AI agents](#ai-agents).
 
-**5. Set up Notion and/or GitHub access** if you skipped the tokens in step 3 and want the agent to publish with `mdv notion` or `mdv share`. See [Configuration](#configuration).
+**5. Optional: set up publishing later.** If you skipped Notion or GitHub in step 3 and later want the agent to publish with `mdv notion` or `mdv share`, run `mdv init` again, or see [Configuration](#configuration).
 
 **6. Check everything:**
 
@@ -498,7 +503,9 @@ echo 'export MDV_ENV_FILE=~/dev/mdv/.env' >> ~/.zshrc && source ~/.zshrc
 
 ### Notion access
 
-There are two independent options. mdv picks one automatically: the token if `NOTION_API_TOKEN` is set, otherwise `ntn`.
+**Optional:** only needed for `mdv notion`. Skip this section if you don't publish to Notion.
+
+To publish, pick one of two independent options. mdv picks one automatically: the token if `NOTION_API_TOKEN` is set, otherwise `ntn`.
 
 **Option A: integration token (recommended for new setups).** No extra tools needed.
 
@@ -518,7 +525,9 @@ Both options send the same Notion API requests, so pages pushed with one can be 
 
 ### GitHub access
 
-There are two independent options. mdv uses the token if `GITHUB_TOKEN` is set, otherwise `gh`.
+**Optional:** only needed for `mdv share`. Skip this section if you don't share docs by link.
+
+To share, pick one of two independent options. mdv uses the token if `GITHUB_TOKEN` is set, otherwise `gh`.
 
 **Option A: personal access token.**
 

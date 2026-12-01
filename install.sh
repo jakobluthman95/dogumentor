@@ -76,5 +76,6 @@ esac
 
 say ""
 say "Next:"
-say "  mdv init      set up the docs folder and tokens"
-say "  mdv doctor    check everything"
+say "  mdv init            choose the docs folder (Notion and GitHub are optional)"
+say "  mdv skill install   teach your AI agent to use mdv"
+say "  mdv doctor          check everything"
