@@ -1,12 +1,13 @@
-# Release pipeline: pushing a tag like v0.1.0 builds mdv for macOS and Linux
+# Release pipeline: pushing a tag like v0.1.0 builds dgm (Dogumentor) for macOS and Linux
 # and publishes a GitHub Release with the archives and checksums.
 # Docs: https://goreleaser.com
 version: 2
 
-project_name: mdv
+project_name: dogumentor
 
 builds:
-  - env:
+  - binary: dgm
+    env:
       - CGO_ENABLED=0
     goos: [darwin, linux]
     goarch: [amd64, arm64]
@@ -15,7 +16,7 @@ builds:
 
 archives:
   - formats: [tar.gz]
-    # mdv_0.1.0_darwin_arm64.tar.gz; install.sh relies on this name.
+    # dogumentor_0.1.0_darwin_arm64.tar.gz; install.sh relies on this name.
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md

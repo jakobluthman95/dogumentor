@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/version"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/version"
 )
 
-func init() { SetFS(os.DirFS("../..")) }
+func init() { SetFS(os.DirFS("../../skills")) }
 
 func TestBundledSkillHasSkillMD(t *testing.T) {
 	files, err := bundledSkill()
@@ -19,7 +19,7 @@ func TestBundledSkillHasSkillMD(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range files {
-		if f.name == "SKILL.md" && strings.HasPrefix(string(f.data), "---\nname: mdv-docs") {
+		if f.name == "SKILL.md" && strings.HasPrefix(string(f.data), "---\nname: dogumentor") {
 			return
 		}
 	}
@@ -36,7 +36,7 @@ func readSkill(t *testing.T, dir string) string {
 }
 
 func TestSkillFreshInstallWritesMarker(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "mdv-docs")
+	dir := filepath.Join(t.TempDir(), "dogumentor")
 	if state, _, err := Status(dir); err != nil || state != Missing {
 		t.Fatalf("empty dir: state %v, err %v", state, err)
 	}
@@ -53,11 +53,11 @@ func TestSkillFreshInstallWritesMarker(t *testing.T) {
 }
 
 func TestSkillOutdatedUpdatesWithoutForce(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "mdv-docs")
+	dir := filepath.Join(t.TempDir(), "dogumentor")
 	if err := installSkill(dir); err != nil {
 		t.Fatal(err)
 	}
-	old := "---\nname: mdv-docs\n---\nold version\n"
+	old := "---\nname: dogumentor\n---\nold version\n"
 	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -80,16 +80,16 @@ func TestSkillOutdatedUpdatesWithoutForce(t *testing.T) {
 }
 
 func TestSkillCustomisedNeedsForce(t *testing.T) {
-	for name, withMarker := range map[string]bool{"edited after install": true, "not installed by mdv": false} {
+	for name, withMarker := range map[string]bool{"edited after install": true, "not installed by Dogumentor": false} {
 		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "mdv-docs")
+			dir := filepath.Join(t.TempDir(), "dogumentor")
 			if err := installSkill(dir); err != nil {
 				t.Fatal(err)
 			}
 			if !withMarker {
 				os.Remove(filepath.Join(dir, skillMarkerFile))
 			}
-			custom := "---\nname: mdv-docs\n---\ncustomised\n"
+			custom := "---\nname: dogumentor\n---\ncustomised\n"
 			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(custom), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +117,7 @@ func TestSkillCustomisedNeedsForce(t *testing.T) {
 }
 
 func TestSkillMatchingWithoutMarkerGetsMarker(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "mdv-docs")
+	dir := filepath.Join(t.TempDir(), "dogumentor")
 	if err := installSkill(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -127,5 +127,37 @@ func TestSkillMatchingWithoutMarkerGetsMarker(t *testing.T) {
 	}
 	if _, ok := readSkillMarker(dir); !ok {
 		t.Fatal("a matching skill without a marker should get one, so later updates work")
+	}
+}
+
+func TestLegacySkillIsOnlyRemovedWhenUnchanged(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	old := filepath.Join(home, ".claude", "skills", "mdv-docs")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("---\nname: mdv-docs\n---\n")
+	if err := os.WriteFile(filepath.Join(old, "SKILL.md"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if LegacyDir(DefaultDir()) != old {
+		t.Fatal("the old skill should be found next to the default folder")
+	}
+	if err := tidyLegacySkill(DefaultDir(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal("a skill without mdv's marker counts as changed and must be kept")
+	}
+	marker := `{"version":"v1","files":{"SKILL.md":"` + docs.HashBytes(content) + `"}}`
+	if err := os.WriteFile(filepath.Join(old, ".mdv-skill.json"), []byte(marker), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := tidyLegacySkill(DefaultDir(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("an unchanged old skill should be removed")
 	}
 }

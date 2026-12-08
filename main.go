@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jakobluthman95/mdv/internal/check"
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/notion"
-	"github.com/jakobluthman95/mdv/internal/safeguard"
-	"github.com/jakobluthman95/mdv/internal/search"
-	"github.com/jakobluthman95/mdv/internal/setup"
-	"github.com/jakobluthman95/mdv/internal/share"
-	"github.com/jakobluthman95/mdv/internal/skill"
-	ver "github.com/jakobluthman95/mdv/internal/version"
-	"github.com/jakobluthman95/mdv/internal/viewer"
+	"github.com/jakobluthman95/dogumentor/internal/check"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/guide"
+	"github.com/jakobluthman95/dogumentor/internal/mcpserve"
+	"github.com/jakobluthman95/dogumentor/internal/notion"
+	"github.com/jakobluthman95/dogumentor/internal/review"
+	"github.com/jakobluthman95/dogumentor/internal/safeguard"
+	"github.com/jakobluthman95/dogumentor/internal/search"
+	"github.com/jakobluthman95/dogumentor/internal/setup"
+	"github.com/jakobluthman95/dogumentor/internal/share"
+	"github.com/jakobluthman95/dogumentor/internal/skill"
+	ver "github.com/jakobluthman95/dogumentor/internal/version"
+	"github.com/jakobluthman95/dogumentor/internal/viewer"
 )
 
 // version is set at build time by GoReleaser and make install
@@ -22,28 +25,31 @@ import (
 // version Go records in the binary.
 var version = ""
 
-const usage = `mdv — terminal Markdown viewer
+const usage = `Dogumentor — docs for you and your coding agent
 
 Usage:
-  mdv              browse .md files in the docs folder (%s)
-  mdv <file.md>    open a single file (relative or absolute path, ~ supported)
-  mdv --dir        print the docs folder path
-  mdv new ...      start a doc from a template (see mdv new --help)
-  mdv check ...    check docs against the agent-index and template rules
-  mdv find ...     find docs by agent index and text (see mdv find --help)
-  mdv signals ...  look for signs that a doc's work regressed (see mdv signals --help)
-  mdv impact ...   list the docs that build on a doc (see mdv impact --help)
-  mdv notion ...   sync docs to Notion (API token or ntn CLI; see mdv notion --help)
-  mdv share ...    share a doc by secret link (GitHub gist; see mdv share --help)
-  mdv skill ...    print, diff or install the mdv-docs agent skill (see mdv skill --help)
-  mdv init         set up tokens and the docs folder (~/.config/mdv/.env)
-  mdv doctor       check the setup (docs folder, Notion and GitHub access)
-  mdv --version    print the version
-  mdv -h, --help   show this help
+  dgm              browse .md files in the docs folder (%s)
+  dgm <file.md>    open a single file (relative or absolute path, ~ supported)
+  dgm --dir        print the docs folder path
+  dgm new ...      start a doc from a template (see dgm new --help)
+  dgm check ...    check docs against the agent-index and template rules
+  dgm find ...     find docs by agent index and text (see dgm find --help)
+  dgm signals ...  look for signs that a doc's work regressed (see dgm signals --help)
+  dgm impact ...   list the docs that build on a doc (see dgm impact --help)
+  dgm notion ...   sync docs to Notion (API token or ntn CLI; see dgm notion --help)
+  dgm share ...    share a doc by secret link (GitHub gist; see dgm share --help)
+  dgm review ...   review docs and plans in the desktop app (see dgm review --help)
+  dgm mcp ...      MCP server for agents: reviews and doc search (see dgm mcp --help)
+  dgm skill ...    print, diff or install the dogumentor agent skill (see dgm skill --help)
+  dgm init         set up tokens and the docs folder (~/.config/dogumentor/.env)
+  dgm doctor       check the setup (docs folder, Notion and GitHub access)
+  dgm help [topic] guides: setup, agents, notion, sharing, app, troubleshooting, …
+  dgm --version    print the version
+  dgm -h, --help   show this help
 
-Set MDV_DIR to use a different docs folder. Settings (MDV_DIR, NOTION_API_TOKEN,
-GITHUB_TOKEN) can also go in ~/.config/mdv/.env, or in any file named by
-MDV_ENV_FILE; see .env.example.
+Set DGM_DIR to use a different docs folder. Settings (DGM_DIR, NOTION_API_TOKEN,
+GITHUB_TOKEN) can also go in ~/.config/dogumentor/.env, or in any file named by
+DGM_ENV_FILE; see .env.example.
 
 Keys:
   ↑/↓ j/k, mouse wheel   scroll / move
@@ -59,19 +65,23 @@ Keys:
 
 func main() {
 	ver.Set(version)
-	setup.SetWelcome(welcomeDoc)
 	setup.SetEnvTemplate(envTemplate)
-	skill.SetFS(skillFS)
 
+	for _, note := range setup.MigrateConfig() {
+		fmt.Fprintln(os.Stderr, "dgm:", note)
+	}
 	if err := setup.LoadEnvFile(setup.ConfigEnvFile()); err != nil {
 		if setup.EnvFileExplicit() {
-			fail(fmt.Errorf("MDV_ENV_FILE: %w", err))
+			fail(fmt.Errorf("DGM_ENV_FILE: %w", err))
 		}
 		fail(fmt.Errorf("reading %s: %w", setup.ConfigEnvFile(), err))
 	}
 	dir, err := docs.Dir()
 	if err != nil {
 		fail(err)
+	}
+	for _, note := range setup.MigrateDocsDir(dir) {
+		fmt.Fprintln(os.Stderr, "dgm:", note)
 	}
 
 	args := os.Args[1:]
@@ -132,6 +142,24 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "help" {
+		if err := guide.Run(args[1:]); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "mcp" {
+		if err := mcpserve.Run(dir, ver.Get(), args[1:]); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "review" {
+		if err := review.Run(dir, args[1:]); err != nil {
+			fail(err)
+		}
+		return
+	}
 	if len(args) > 0 && args[0] == "share" {
 		if err := share.Run(dir, args[1:]); err != nil {
 			fail(err)
@@ -139,7 +167,7 @@ func main() {
 		return
 	}
 	if len(args) > 1 {
-		fail(errors.New("expected at most one argument (see mdv --help)"))
+		fail(errors.New("expected at most one argument (see dgm --help)"))
 	}
 
 	var file string
@@ -152,7 +180,7 @@ func main() {
 			fmt.Println(dir)
 			return
 		case "-v", "--version", "version":
-			fmt.Println("mdv", ver.Get())
+			fmt.Println("dgm", ver.Get())
 			return
 		}
 		if file, err = docs.ResolveFile(args[0]); err != nil {
@@ -170,6 +198,6 @@ func main() {
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "mdv:", err)
+	fmt.Fprintln(os.Stderr, "dgm:", err)
 	os.Exit(1)
 }

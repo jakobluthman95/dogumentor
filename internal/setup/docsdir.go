@@ -1,17 +1,17 @@
 package setup
 
 import (
+	_ "embed"
 	"errors"
 	"os"
 	"path/filepath"
 )
 
+//go:embed welcome.md
 var welcomeDoc []byte
 
-func SetWelcome(b []byte) { welcomeDoc = b }
-
 // EnsureDocsDir creates the docs folder if needed. A newly created folder gets
-// a welcome doc, so the first `mdv` has something to show.
+// a welcome doc, so the first `dgm` has something to show.
 func EnsureDocsDir(dir string) error {
 	_, err := os.Stat(dir)
 	if err == nil {

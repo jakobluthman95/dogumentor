@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/jakobluthman95/mdv/internal/skill"
+	"github.com/jakobluthman95/dogumentor/internal/skill"
 )
 
 func fakeTool(t *testing.T, dir, name, script string) {
@@ -26,7 +26,7 @@ func runDoctor(t *testing.T, tools map[string]string) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("MDV_ENV_FILE", "")
+	t.Setenv("DGM_ENV_FILE", "")
 	t.Setenv("NOTION_API_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("PATH", bin)
@@ -57,9 +57,9 @@ func wantLines(t *testing.T, out string, want ...string) {
 func TestDoctorNotSetUpIsNotAProblem(t *testing.T) {
 	out := runDoctor(t, nil)
 	wantLines(t, out,
-		"· notion   not set up (optional, only for mdv notion)",
-		"· github   not set up (optional, only for mdv share)",
-		"· git      not found (needed for mdv share, notion diff and skill diff)")
+		"· notion   not set up (optional, only for dgm notion)",
+		"· github   not set up (optional, only for dgm share)",
+		"· git      not found (needed for dgm share, notion diff and skill diff)")
 	if strings.Contains(out, "✗") || strings.Contains(out, "Fix the") {
 		t.Errorf("nothing is broken:\n%s", out)
 	}
