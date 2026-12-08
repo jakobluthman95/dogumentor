@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    
+    
+  </defs>
+  <g>
+    <path d="M300 260 a30 30 0 0 1 30 -30 H694 a30 30 0 0 1 30 30 V770 a30 30 0 0 1 -30 30 H330 a30 30 0 0 1 -30 -30 Z" fill="#FEFAF4"/>
+  </g>
+  <path d="M300 300 C 300 250 330 228 372 230 C 330 300 300 420 238 470 C 220 420 240 330 300 300 Z" fill="#7B4F2C"/>
+  <path d="M724 300 C 724 250 694 228 652 230 C 694 300 724 420 786 470 C 804 420 784 330 724 300 Z" fill="#7B4F2C"/>
+  <circle cx="432" cy="400" r="30" fill="#2B2118"/>
+  <circle cx="592" cy="400" r="30" fill="#2B2118"/>
+  <circle cx="442" cy="390" r="9" fill="#fff"/>
+  <circle cx="602" cy="390" r="9" fill="#fff"/>
+  <ellipse cx="512" cy="478" rx="44" ry="32" fill="#2B2118"/>
+  <path d="M512 510 V540 M512 540 C 492 566 462 566 448 548 M512 540 C 532 566 562 566 576 548" stroke="#2B2118" stroke-width="14" fill="none" stroke-linecap="round"/>
+  <g fill="#EADCC9">
+    <rect x="372" y="626" width="280" height="24" rx="12"/>
+    <rect x="372" y="686" width="200" height="24" rx="12"/>
+  </g>
+</svg>

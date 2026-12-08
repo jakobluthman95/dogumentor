@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"os/exec"
 
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
-// CheckAccess reports whether mdv notion can work with the current settings.
+// CheckAccess reports whether dgm notion can work with the current settings.
 // Notion is optional: without a token or the ntn CLI it is not set up.
 func CheckAccess() (term.Access, string) {
 	if notionUsesToken() {
@@ -24,7 +24,7 @@ func CheckAccess() (term.Access, string) {
 		return term.AccessOK, fmt.Sprintf("API token works (integration %q)", me.Name)
 	}
 	if _, err := exec.LookPath("ntn"); err != nil {
-		return term.NotSetUp, "not set up (optional, only for mdv notion)"
+		return term.NotSetUp, "not set up (optional, only for dgm notion)"
 	}
 	if err := exec.Command("ntn", "whoami").Run(); err != nil {
 		return term.AccessBroken, "ntn is installed but not logged in: run ntn login"

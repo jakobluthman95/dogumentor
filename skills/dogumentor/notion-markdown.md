@@ -1,10 +1,10 @@
 # 📝 Notion-flavored Markdown reference
 
-mdv sends docs to Notion as **Notion-flavored Markdown** (NFM, `markdown_version: v2`). NFM is CommonMark + GFM (tables, task lists, strikethrough) plus XML-style tags for blocks Markdown doesn't have, such as toggles, callouts and columns.
+Dogumentor sends docs to Notion as **Notion-flavored Markdown** (NFM, `markdown_version: v2`). NFM is CommonMark + GFM (tables, task lists, strikethrough) plus XML-style tags for blocks Markdown doesn't have, such as toggles, callouts and columns.
 
 - **Plain GFM is the default and always works.** Every existing doc is valid NFM.
-- **Notion tags are optional.** Use them when a doc really benefits from them, for example a toggle that hides a long log. They look native in Notion. The mdv viewer renders their structure and colors: content of toggles, tabs and columns is indented on a `┊` rail. `mdv share` turns them into GitHub-friendly Markdown. Each element's rendering is listed below.
-- **The agent index** (YAML frontmatter at the top of a doc) is never sent: mdv strips it before Notion and gists.
+- **Notion tags are optional.** Use them when a doc really benefits from them, for example a toggle that hides a long log. They look native in Notion. The Dogumentor viewer renders their structure and colors: content of toggles, tabs and columns is indented on a `┊` rail. `dgm share` turns them into GitHub-friendly Markdown. Each element's rendering is listed below.
+- **The agent index** (YAML frontmatter at the top of a doc) is never sent: Dogumentor strips it before Notion and gists.
 - **No other raw HTML.** Tags that aren't listed here (`<div>`, `<sup>`, `<small>`…) end up as literal text in Notion.
 
 Sources:
@@ -12,7 +12,7 @@ Sources:
 - [Notion-flavored Markdown spec](https://developers.notion.com/guides/data-apis/notion-flavored-markdown.md)
 - [Migration guide v1 → v2](https://developers.notion.com/guides/data-apis/migrate-to-notion-flavored-markdown.md)
 
-✅ marks syntax confirmed against the live API with mdv. The rest is from the spec.
+✅ marks syntax confirmed against the live API with Dogumentor. The rest is from the spec.
 
 ## Block tag rules
 
@@ -40,7 +40,7 @@ Children after a blank line. Not indented.
 
 ## 1. Recommended in docs
 
-These degrade cleanly. The mdv viewer renders each one, and shared gists get a GitHub-friendly version. Colors need a 256-color terminal.
+These degrade cleanly. The Dogumentor viewer renders each one, and shared gists get a GitHub-friendly version. Colors need a 256-color terminal.
 
 | Element | Syntax | Children | Viewer fallback | Gist fallback |
 |---|---|---|---|---|
@@ -81,15 +81,15 @@ These work, but outside Notion they become plain links.
 | File, PDF, audio, video | `<file source="…">Caption</file>`, `<pdf source="…" />`, `<audio source="…" />`, `<video source="…">Caption</video>` | `[caption](url)` |
 | Image (XML form) | `<image source="…" color="…">caption</image>` | `![caption](url)`. Without a source (Notion's read-back of a placeholder): `🖼 caption` in the viewer |
 
-> 💡 **For local screenshots, keep using `![caption](doc-name/screenshot.png)`.** mdv uploads the file and places it in Notion. The XML image form is only for images that are already online.
+> 💡 **For local screenshots, keep using `![caption](doc-name/screenshot.png)`.** Dogumentor uploads the file and places it in Notion. The XML image form is only for images that are already online.
 
 ## 3. Don't use in local docs
 
-These need existing Notion IDs, are read-only, or can cause damage. mdv leaves them as they are and shows them as raw text.
+These need existing Notion IDs, are read-only, or can cause damage. Dogumentor leaves them as they are and shows them as raw text.
 
 | Element | Why |
 |---|---|
-| `<page url="…">Title</page>`, `<folder>`, `<database …>` | Point at existing pages. **Leaving out a `<page>` tag on update can delete that subpage.** mdv never sets `allow_deleting_content`, and per the spec the update then fails instead. |
+| `<page url="…">Title</page>`, `<folder>`, `<database …>` | Point at existing pages. **Leaving out a `<page>` tag on update can delete that subpage.** Dogumentor never sets `allow_deleting_content`, and per the spec the update then fails instead. |
 | `<synced-block>`, `<synced-block-reference>` | Need IDs of existing synced blocks. A new reference overwrites the original everywhere it appears. |
 | `<meeting-notes>` and its sections | Notion meeting notes. The transcript is read-only. |
 | `<custom-block>`, `<external_object_instance>`, `<mail>` | Integration-specific. |
@@ -111,7 +111,7 @@ These need existing Notion IDs, are read-only, or can cause damage. mdv leaves t
 
 ## Warnings from Notion
 
-`mdv notion push` prints any warnings Notion returns, for example:
+`dgm notion push` prints any warnings Notion returns, for example:
 
 ```text
 ⚠️ Notion: unsupported_tag: <today> is not a supported tag and was applied as raw text. Escape it as \<today> if literal text was intended.

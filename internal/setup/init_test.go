@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 func runPublishing(t *testing.T, answers string, state term.Access, detail string, current map[string]string) (string, map[string]string) {
@@ -22,7 +22,7 @@ func runPublishing(t *testing.T, answers string, state term.Access, detail strin
 	}
 	askPublishing(values, current, map[string]bool{}, publishing{
 		name:     "Notion",
-		question: "Connect Notion, so you can push docs to it later with mdv notion? (optional)",
+		question: "Connect Notion, so you can push docs to it later with dgm notion? (optional)",
 		key:      "NOTION_API_TOKEN",
 		intro:    "Notion: paste an integration token",
 		cli:      "ntn",
@@ -36,10 +36,10 @@ func runPublishing(t *testing.T, answers string, state term.Access, detail strin
 
 func TestInitAsksWhetherToPublishFirst(t *testing.T) {
 	out, values := runPublishing(t, "n\n", term.NotSetUp, "not set up", map[string]string{})
-	if !strings.Contains(out, "Connect Notion, so you can push docs to it later with mdv notion? (optional) [y/N]") {
+	if !strings.Contains(out, "Connect Notion, so you can push docs to it later with dgm notion? (optional) [y/N]") {
 		t.Fatalf("should ask whether to publish at all:\n%s", out)
 	}
-	if !strings.Contains(out, "Notion skipped. Run mdv init again any time to set it up.") || strings.Contains(out, "CLI instead") {
+	if !strings.Contains(out, "Notion skipped. Run dgm init again any time to set it up.") || strings.Contains(out, "CLI instead") {
 		t.Fatalf("answering no should skip without mentioning a fallback:\n%s", out)
 	}
 	if _, ok := values["NOTION_API_TOKEN"]; ok {

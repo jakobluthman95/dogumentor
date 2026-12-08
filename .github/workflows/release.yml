@@ -23,3 +23,37 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  app:
+    # The desktop app (Dogumentor.app, Apple silicon + Intel), attached to the
+    # release the job above created. Unsigned: users allow it once in
+    # System Settings (see docs/guide/setup.md).
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: desktop/frontend/.nvmrc
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Build Dogumentor.app
+        working-directory: desktop
+        run: wails3 task darwin:package:universal
+      - name: Stamp the version and zip it
+        working-directory: desktop/bin
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $version" Dogumentor.app/Contents/Info.plist
+          codesign --force --deep --sign - Dogumentor.app
+          ditto -c -k --keepParent Dogumentor.app Dogumentor-macos.zip
+      - name: Attach to the release
+        run: gh release upload "$GITHUB_REF_NAME" desktop/bin/Dogumentor-macos.zip --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

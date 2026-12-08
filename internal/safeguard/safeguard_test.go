@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jakobluthman95/mdv/internal/search"
+	"github.com/jakobluthman95/dogumentor/internal/search"
 )
 
 var testNow = time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
@@ -103,7 +103,7 @@ func messages(r SignalsReport) string {
 func TestSignalsGit(t *testing.T) {
 	noGH(t)
 	reposDir := t.TempDir()
-	t.Setenv("MDV_REPOS_DIR", reposDir)
+	t.Setenv("DGM_REPOS_DIR", reposDir)
 	repo := initRepo(t, reposDir, "shop")
 	commitFile(t, repo, "packages/http/client.ts", "2026-10-20", "fix: old fix before the merge")
 	commitFile(t, repo, "packages/http/client.ts", "2026-11-10", "fix: header dropped by fetch client")
@@ -135,7 +135,7 @@ func TestSignalsGit(t *testing.T) {
 func TestSignalsCleanHistory(t *testing.T) {
 	noGH(t)
 	reposDir := t.TempDir()
-	t.Setenv("MDV_REPOS_DIR", reposDir)
+	t.Setenv("DGM_REPOS_DIR", reposDir)
 	repo := initRepo(t, reposDir, "shop")
 	commitFile(t, repo, "packages/http/client.ts", "2026-11-10", "Add retries to the client")
 	dir := writeDocs(t, map[string]string{"shop/TAP-222-remove-axios.md": httpDoc})
@@ -155,7 +155,7 @@ func TestSignalsCleanHistory(t *testing.T) {
 
 func TestSignalsMissingRepoAndNoPaths(t *testing.T) {
 	noGH(t)
-	t.Setenv("MDV_REPOS_DIR", t.TempDir())
+	t.Setenv("DGM_REPOS_DIR", t.TempDir())
 	dir := writeDocs(t, map[string]string{"shop/TAP-222-remove-axios.md": httpDoc})
 	r := signalsFor(t, dir, "TAP-222")
 	missing := false
@@ -172,7 +172,7 @@ func TestSignalsMissingRepoAndNoPaths(t *testing.T) {
 	}
 
 	reposDir := t.TempDir()
-	t.Setenv("MDV_REPOS_DIR", reposDir)
+	t.Setenv("DGM_REPOS_DIR", reposDir)
 	initRepo(t, reposDir, "shop")
 	commitFile(t, filepath.Join(reposDir, "shop"), "a.txt", "2026-11-10", "fix: something unrelated")
 	dir = writeDocs(t, map[string]string{"shop/TAP-7-notes.md": "# Notes without an agent index\n"})
@@ -188,7 +188,7 @@ func TestSignalsMissingRepoAndNoPaths(t *testing.T) {
 
 func TestSignalsRecordedAndUpstream(t *testing.T) {
 	noGH(t)
-	t.Setenv("MDV_REPOS_DIR", t.TempDir())
+	t.Setenv("DGM_REPOS_DIR", t.TempDir())
 	dir := writeDocs(t, map[string]string{
 		"shop/TAP-222-remove-axios.md": strings.Replace(httpDoc, "status: done", "status: regressed\nissues:\n  - ticket: TAP-555\n    found: 2026-11-20\n    note: headers dropped\n  - ticket: TAP-556\n    found: 2026-11-21\n    fixed_by: TAP-557", 1),
 		"shop/TAP-333-retries.md":      "---\nticket: TAP-333\nrepo: shop\nbuilds_on: [TAP-222]\n---\n# Retries\n",
@@ -206,7 +206,7 @@ func TestSignalsRecordedAndUpstream(t *testing.T) {
 
 func TestSignalsGitHubInjected(t *testing.T) {
 	reposDir := t.TempDir()
-	t.Setenv("MDV_REPOS_DIR", reposDir)
+	t.Setenv("DGM_REPOS_DIR", reposDir)
 	initRepo(t, reposDir, "shop")
 	oldLook, oldRun := lookPath, runGH
 	t.Cleanup(func() { lookPath, runGH = oldLook, oldRun })

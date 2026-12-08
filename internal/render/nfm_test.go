@@ -10,7 +10,7 @@ import (
 var tableInternals = map[string]bool{"colgroup": true, "col": true, "tr": true, "th": true, "td": true}
 
 func referenceTags(t *testing.T) []string {
-	b, err := os.ReadFile("../../skills/mdv-docs/notion-markdown.md")
+	b, err := os.ReadFile("../../skills/dogumentor/notion-markdown.md")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	skillfiles "github.com/jakobluthman95/dogumentor/skills"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,30 +14,30 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/gitx"
-	"github.com/jakobluthman95/mdv/internal/term"
-	"github.com/jakobluthman95/mdv/internal/version"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/gitx"
+	"github.com/jakobluthman95/dogumentor/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/version"
 )
 
-var skillFS fs.FS
+var skillFS fs.FS = skillfiles.FS
 
 func SetFS(f fs.FS) { skillFS = f }
 
-const skillRoot = "skills/mdv-docs"
+const skillRoot = "dogumentor"
 
 const skillUsage = `Usage:
-  mdv skill print                 print the mdv-docs agent skill bundled with this mdv
-  mdv skill diff [--dir <dir>]    compare the installed skill with the bundled one (read-only)
-  mdv skill install [--dir <dir>] install the bundled skill
+  dgm skill print                 print the dogumentor agent skill bundled with this dgm
+  dgm skill diff [--dir <dir>]    compare the installed skill with the bundled one (read-only)
+  dgm skill install [--dir <dir>] install the bundled skill
 
-  --dir <dir>  the skill folder (default ~/.claude/skills/mdv-docs)
-  --force      replace a skill that was changed after mdv installed it
+  --dir <dir>  the skill folder (default ~/.claude/skills/dogumentor)
+  --force      replace a skill that was changed after Dogumentor installed it
   --yes        skip the confirmation prompt
 
-After upgrading mdv, install updates a skill it installed earlier. It never
-overwrites a skill that was changed since (or that mdv didn't install) unless
---force is given; run mdv skill diff first to see what would change.`
+After upgrading Dogumentor, install updates a skill it installed earlier. It never
+overwrites a skill that was changed since (or that Dogumentor didn't install) unless
+--force is given; run dgm skill diff first to see what would change.`
 
 type skillFile struct {
 	name string
@@ -65,7 +66,7 @@ func DefaultDir() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".claude", "skills", "mdv-docs")
+	return filepath.Join(home, ".claude", "skills", "dogumentor")
 }
 
 type State int
@@ -77,7 +78,7 @@ const (
 	Customised
 )
 
-const skillMarkerFile = ".mdv-skill.json"
+const skillMarkerFile = ".dogumentor-skill.json"
 
 type skillMarker struct {
 	Version string            `json:"version"`
@@ -149,7 +150,7 @@ func Run(args []string) error {
 		fmt.Println(skillUsage)
 		return nil
 	}
-	return fmt.Errorf("unknown skill command %q (see mdv skill --help)", args[0])
+	return fmt.Errorf("unknown skill command %q (see dgm skill --help)", args[0])
 }
 
 func skillDirFlag(fs *flag.FlagSet) *string {
@@ -168,15 +169,15 @@ func skillDiffCmd(args []string) error {
 	}
 	switch state {
 	case Missing:
-		fmt.Printf("No skill installed in %s (mdv skill install)\n", term.Tildify(*dir))
+		fmt.Printf("No skill installed in %s (dgm skill install)\n", term.Tildify(*dir))
 	case Matches:
-		fmt.Printf("%s matches the skill bundled with mdv %s\n", term.Tildify(*dir), version.Get())
+		fmt.Printf("%s matches the skill bundled with dgm %s\n", term.Tildify(*dir), version.Get())
 	case Outdated:
 		fmt.Print(out)
-		fmt.Printf("The installed skill is from an older mdv and unchanged since; mdv skill install updates it.\n")
+		fmt.Printf("The installed skill is from an older dgm and unchanged since; dgm skill install updates it.\n")
 	default:
 		fmt.Print(out)
-		fmt.Printf("The installed skill was changed after mdv installed it (or not installed by mdv); mdv skill install --force replaces it.\n")
+		fmt.Printf("The installed skill was changed after Dogumentor installed it (or not installed by Dogumentor); dgm skill install --force replaces it.\n")
 	}
 	return nil
 }
@@ -217,7 +218,7 @@ func skillInstallCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	question := fmt.Sprintf("Install the mdv-docs skill (mdv %s) into %s?", version.Get(), term.Tildify(*dir))
+	question := fmt.Sprintf("Install the dogumentor skill (dgm %s) into %s?", version.Get(), term.Tildify(*dir))
 	switch state {
 	case Matches:
 		if _, ok := readSkillMarker(*dir); !ok {
@@ -225,26 +226,82 @@ func skillInstallCmd(args []string) error {
 				return err
 			}
 		}
-		fmt.Printf("Already installed: %s matches mdv %s\n", term.Tildify(*dir), version.Get())
-		return nil
+		fmt.Printf("Already installed: %s matches dgm %s\n", term.Tildify(*dir), version.Get())
+		return tidyLegacySkill(*dir, *yes)
 	case Customised:
 		if !*force {
-			return fmt.Errorf("%s has a skill that was changed after mdv installed it, or that mdv didn't install (%s differs); run mdv skill diff to see how, and pass --force to replace it", term.Tildify(*dir), strings.Join(differing, ", "))
+			return fmt.Errorf("%s has a skill that was changed after Dogumentor installed it, or that Dogumentor didn't install (%s differs); run dgm skill diff to see how, and pass --force to replace it", term.Tildify(*dir), strings.Join(differing, ", "))
 		}
 		out, _, err := skillDiff(*dir)
 		if err != nil {
 			return err
 		}
 		fmt.Print(out)
-		question = fmt.Sprintf("Replace the customised skill in %s with the one from mdv %s?", term.Tildify(*dir), version.Get())
+		question = fmt.Sprintf("Replace the customised skill in %s with the one from dgm %s?", term.Tildify(*dir), version.Get())
 	case Outdated:
 		marker, _ := readSkillMarker(*dir)
-		question = fmt.Sprintf("Update the mdv-docs skill in %s from mdv %s to %s (%s)?", term.Tildify(*dir), marker.Version, version.Get(), strings.Join(differing, ", "))
+		question = fmt.Sprintf("Update the dogumentor skill in %s from dgm %s to %s (%s)?", term.Tildify(*dir), marker.Version, version.Get(), strings.Join(differing, ", "))
 	}
 	if err := term.Confirm(question, *yes); err != nil {
 		return err
 	}
-	return installSkill(*dir)
+	if err := installSkill(*dir); err != nil {
+		return err
+	}
+	return tidyLegacySkill(*dir, *yes)
+}
+
+// LegacyDir is where mdv, Dogumentor's old name, installed its skill
+// (mdv-docs, next to dir), or "" when dir isn't the default folder.
+func LegacyDir(dir string) string {
+	if dir != DefaultDir() {
+		return ""
+	}
+	old := filepath.Join(filepath.Dir(dir), "mdv-docs")
+	if _, err := os.Stat(filepath.Join(old, "SKILL.md")); err != nil {
+		return ""
+	}
+	return old
+}
+
+// legacyUnchanged reports whether mdv installed the old skill and nobody
+// changed it since.
+func legacyUnchanged(old string) bool {
+	var m skillMarker
+	b, err := os.ReadFile(filepath.Join(old, ".mdv-skill.json"))
+	if err != nil || json.Unmarshal(b, &m) != nil || len(m.Files) == 0 {
+		return false
+	}
+	for name, sha := range m.Files {
+		installed, err := os.ReadFile(filepath.Join(old, name))
+		if err != nil || docs.HashBytes(installed) != sha {
+			return false
+		}
+	}
+	return true
+}
+
+// tidyLegacySkill removes mdv's old skill when it is unchanged, so agents
+// don't see two skills. A changed one is left alone.
+func tidyLegacySkill(dir string, yes bool) error {
+	old := LegacyDir(dir)
+	if old == "" {
+		return nil
+	}
+	if !legacyUnchanged(old) {
+		fmt.Printf("mdv's old skill in %s was changed after it was installed, so it was left in place.\n"+
+			"Agents now see two skills: move your changes into %s, then delete the old folder.\n", term.Tildify(old), term.Tildify(dir))
+		return nil
+	}
+	if err := term.Confirm(fmt.Sprintf("Remove mdv's old skill in %s? Dogumentor's skill replaces it.", term.Tildify(old)), yes); err != nil {
+		fmt.Println("Left", term.Tildify(old), "in place.")
+		return nil
+	}
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
+	fmt.Println("Removed", term.Tildify(old))
+	return nil
 }
 
 func writeSkillMarker(dir string) error {
@@ -280,6 +337,6 @@ func installSkill(dir string) error {
 	if err := writeSkillMarker(dir); err != nil {
 		return err
 	}
-	fmt.Println("Installed the mdv-docs skill in", term.Tildify(dir))
+	fmt.Println("Installed the dogumentor skill in", term.Tildify(dir))
 	return nil
 }

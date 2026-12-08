@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
-// Database support: mdv can add a doc as a new entry (page) in an existing
+// Database support: Dogumentor can add a doc as a new entry (page) in an existing
 // Notion database. It only ever creates entries and edits the entries it
 // created; it never creates, renames or changes a database or its properties.
 //
@@ -245,7 +245,7 @@ func propValue(p dsProperty, value string, getPageFn func(string) (notionPage, e
 		return map[string]any{"multi_select": picked}, strings.Join(names, ", "), nil
 	case "relation":
 		if p.Relation == nil || p.Relation.Type != "single_property" {
-			return nil, "", fmt.Errorf("this is a two-way relation: linking would also change the linked pages, which mdv doesn't do; set it by hand in Notion")
+			return nil, "", fmt.Errorf("this is a two-way relation: linking would also change the linked pages, which Dogumentor doesn't do; set it by hand in Notion")
 		}
 		var ids []any
 		var titles []string
@@ -297,7 +297,7 @@ func matchOption(opts *dsOptions, value string) (string, error) {
 			return "", fmt.Errorf("%q matches several options: %s", value, strings.Join(hits, ", "))
 		}
 	}
-	return "", fmt.Errorf("%q is not an existing option (mdv doesn't add options to databases); options: %s", value, strings.Join(names, ", "))
+	return "", fmt.Errorf("%q is not an existing option (Dogumentor doesn't add options to databases); options: %s", value, strings.Join(names, ", "))
 }
 
 func splitList(value string) []string {

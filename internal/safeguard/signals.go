@@ -13,23 +13,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/gitx"
-	"github.com/jakobluthman95/mdv/internal/search"
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/gitx"
+	"github.com/jakobluthman95/dogumentor/internal/search"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 const signalsUsage = `Usage:
-  mdv signals <ticket|doc> [--json]   look for signs that earlier work regressed (read-only)
+  dgm signals <ticket|doc> [--json]   look for signs that earlier work regressed (read-only)
 
 Checks, since the doc's merged date (or updated, or created): open issues and
 a regressed status in its agent index; fix, revert and bug commits on its
 paths and revert commits naming its ticket in the local repo
-($MDV_REPOS_DIR/<repo>, default ~/dev/<repo>); revert PRs on GitHub (gh);
+($DGM_REPOS_DIR/<repo>, default ~/dev/<repo>); revert PRs on GitHub (gh);
 and docs it builds on (builds_on) that regressed. Jira and Sentry are not
 checked. Exits 0 even when it finds warning signs.`
 
-const signalsNote = "Jira and Sentry are not checked by mdv: check them with your connectors, or tell the user they couldn't be checked."
+const signalsNote = "Jira and Sentry are not checked by Dogumentor: check them with your connectors, or tell the user they couldn't be checked."
 
 var fixSubject = regexp.MustCompile(`(?i)\b(fix|fixes|fixed|revert|hotfix|regression|bug)\b`)
 
@@ -61,7 +61,7 @@ type SignalsReport struct {
 }
 
 func ReposDir() (string, error) {
-	if d := os.Getenv("MDV_REPOS_DIR"); d != "" {
+	if d := os.Getenv("DGM_REPOS_DIR"); d != "" {
 		return docs.ExpandPath(d)
 	}
 	home, err := os.UserHomeDir()
@@ -96,7 +96,7 @@ func parseRefArgs(name, usage string, args []string) (string, bool, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			return "", false, err
 		}
-		return "", false, fmt.Errorf("%s needs one ticket or doc (see mdv %s --help)", name, name)
+		return "", false, fmt.Errorf("%s needs one ticket or doc (see dgm %s --help)", name, name)
 	}
 	return ref, *asJSON, nil
 }

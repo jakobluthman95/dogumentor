@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/search"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/search"
 )
 
 var checkNow = time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
@@ -71,7 +71,7 @@ func TestCheckIgnoresCodeAndImages(t *testing.T) {
 }
 
 func TestTemplatesDocMatchesDocTypes(t *testing.T) {
-	b, err := os.ReadFile("../../skills/mdv-docs/templates.md")
+	b, err := os.ReadFile("../../skills/dogumentor/templates.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestTemplatesDocMatchesDocTypes(t *testing.T) {
 			got = append(got, m[1])
 		}
 		if strings.Join(got, "|") != strings.Join(dt.Sections, "|") {
-			t.Errorf("%s: templates.md lists %v, mdv uses %v", dt.Name, got, dt.Sections)
+			t.Errorf("%s: templates.md lists %v, Dogumentor uses %v", dt.Name, got, dt.Sections)
 		}
 	}
 }

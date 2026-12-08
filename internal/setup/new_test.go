@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jakobluthman95/mdv/internal/check"
-	"github.com/jakobluthman95/mdv/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/check"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
 var checkNow = time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)

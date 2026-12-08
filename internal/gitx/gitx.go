@@ -40,7 +40,7 @@ func Run(dir string, stdin []byte, name string, args ...string) ([]byte, error) 
 // Diff renders a git-style diff of old against new, labelled oldLabel/rel
 // and newLabel/rel.
 func Diff(oldLabel, newLabel, rel string, old, new []byte) (string, error) {
-	tmp, err := os.MkdirTemp("", "mdv-diff-")
+	tmp, err := os.MkdirTemp("", "dgm-diff-")
 	if err != nil {
 		return "", err
 	}

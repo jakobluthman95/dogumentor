@@ -14,11 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jakobluthman95/mdv/internal/check"
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/gitx"
-	"github.com/jakobluthman95/mdv/internal/render"
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/check"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/gitx"
+	"github.com/jakobluthman95/dogumentor/internal/history"
+	"github.com/jakobluthman95/dogumentor/internal/render"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 // Sharing publishes a doc as a secret (unlisted) GitHub gist through the gh
@@ -26,7 +27,7 @@ import (
 // are committed into the gist's git repo and the uploaded copy of the doc links
 // to their raw URLs. The local doc is never changed.
 
-// shareStateFile records every gist mdv created. mdv only ever updates or
+// shareStateFile records every gist Dogumentor created. Dogumentor only ever updates or
 // deletes gists listed here.
 const shareStateFile = ".share.json"
 
@@ -73,11 +74,11 @@ func (s shareState) save(dir string) error {
 }
 
 const shareUsage = `Usage:
-  mdv share <file.md>      share a doc as a secret GitHub gist (only people with
+  dgm share <file.md>      share a doc as a secret GitHub gist (only people with
                            the link can open it); updates the same gist if the
                            doc was shared before
-  mdv share status         list shared docs and whether they changed since
-  mdv share rm <file.md>   delete the gist and forget it
+  dgm share status         list shared docs and whether they changed since
+  dgm share rm <file.md>   delete the gist and forget it
 
   --yes  skip the confirmation prompt
 
@@ -85,7 +86,7 @@ Gists are created with GITHUB_TOKEN if set (see .env.example), otherwise with
 the gh CLI, on the account the token or gh belongs to. Local
 images (![alt](relative/path.png) inside the docs folder) are uploaded into the
 gist and linked by URL in the shared copy; your doc is never changed. Shares are
-recorded in <docs>/.share.json, and mdv only touches gists listed there.`
+recorded in <docs>/.share.json, and Dogumentor only touches gists listed there.`
 
 func Run(dir string, args []string) error {
 	if len(args) == 0 {
@@ -111,7 +112,7 @@ func shareStatusCmd(dir string) error {
 	}
 	fmt.Println(term.DimStyle.Render("Using " + githubBackendName()))
 	if len(state) == 0 {
-		fmt.Println("No shared docs yet (mdv share <file.md>).")
+		fmt.Println("No shared docs yet (dgm share <file.md>).")
 		return nil
 	}
 	rels := make([]string, 0, len(state))
@@ -139,89 +140,177 @@ func shareCmd(dir string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("share %w", err)
 	}
-	path, rel, err := docs.ResolveDoc(dir, arg)
+	if path, _, err := docs.ResolveDoc(dir, arg); err == nil {
+		check.Warnings(path)
+	}
+	plan, err := PlanShare(dir, arg)
 	if err != nil {
 		return err
+	}
+	if plan.Kind == ShareUnchanged {
+		fmt.Println("Unchanged:", term.Link(plan.URL))
+		return nil
+	}
+	if err := term.Confirm(plan.Question(), *yes); err != nil {
+		return err
+	}
+	res, err := ApplyShare(dir, plan)
+	if res != nil {
+		for _, problem := range res.Problems {
+			fmt.Fprintln(os.Stderr, "dgm:", problem)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if plan.Kind == ShareUpdate {
+		fmt.Println("Updated:", term.Link(res.URL))
+	} else {
+		fmt.Println("Shared:", term.Link(res.URL))
+	}
+	return nil
+}
+
+type ShareKind int
+
+const (
+	ShareUnchanged ShareKind = iota
+	ShareCreate
+	ShareUpdate
+)
+
+// SharePlan is what sharing a doc would do. PlanShare writes nothing;
+// ApplyShare writes after the caller confirmed, and refuses if the doc or its
+// share changed in between.
+type SharePlan struct {
+	Rel       string
+	Kind      ShareKind
+	URL       string
+	NewImages []string
+
+	path    string
+	hash    string
+	title   string
+	content []byte
+	images  []docs.Image
+	entry   shareEntry
+}
+
+type ShareResult struct {
+	URL      string
+	Problems []string
+}
+
+func (p *SharePlan) Question() string {
+	summary := ""
+	if len(p.NewImages) > 0 {
+		summary = fmt.Sprintf(" (uploading %d image(s): %s)", len(p.NewImages), strings.Join(p.NewImages, ", "))
+	}
+	if p.Kind == ShareUpdate {
+		return fmt.Sprintf("Update the shared gist %s with %s%s?", term.Link(p.URL), p.Rel, summary)
+	}
+	return fmt.Sprintf("Share %s as a secret gist (anyone with the link can read it)%s?", p.Rel, summary)
+}
+
+func PlanShare(dir, arg string) (*SharePlan, error) {
+	path, rel, err := docs.ResolveDoc(dir, arg)
+	if err != nil {
+		return nil, err
 	}
 	content, err := docs.ReadDocBody(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	check.Warnings(path)
 	images, err := docs.LocalImages(dir, path, content)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	state, err := loadShareState(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	hash := docs.Hash(dir, path, content)
-	title := docs.Title(rel, content)
-
+	p := &SharePlan{
+		Rel: rel, path: path, hash: docs.Hash(dir, path, content),
+		title: docs.Title(rel, content), content: content, images: images,
+		Kind: ShareCreate,
+	}
 	e, exists := state[rel]
-	if exists && e.SHA256 == hash {
-		fmt.Println("Unchanged:", term.Link(e.URL))
-		return nil
+	if exists {
+		p.entry, p.URL, p.Kind = e, e.URL, ShareUpdate
+		if e.SHA256 == p.hash {
+			p.Kind = ShareUnchanged
+			return p, nil
+		}
 	}
-
-	var newImages []string
 	for _, image := range images {
 		if _, ok := e.Images[image.SHA]; !ok {
-			newImages = append(newImages, image.Ref)
+			p.NewImages = append(p.NewImages, image.Ref)
 		}
 	}
-	summary := ""
-	if len(newImages) > 0 {
-		summary = fmt.Sprintf(" (uploading %d image(s): %s)", len(newImages), strings.Join(newImages, ", "))
+	return p, nil
+}
+
+func ApplyShare(dir string, p *SharePlan) (*ShareResult, error) {
+	if p.Kind == ShareUnchanged {
+		return &ShareResult{URL: p.URL}, nil
 	}
-	if exists {
-		if err := term.Confirm(fmt.Sprintf("Update the shared gist %s with %s%s?", term.Link(e.URL), rel, summary), *yes); err != nil {
-			return err
-		}
-	} else {
-		if err := term.Confirm(fmt.Sprintf("Share %s as a secret gist (anyone with the link can read it)%s?", rel, summary), *yes); err != nil {
-			return err
-		}
+	content, err := docs.ReadDocBody(p.path)
+	if err != nil {
+		return nil, err
+	}
+	if docs.Hash(dir, p.path, content) != p.hash {
+		return nil, fmt.Errorf("%s changed since the share was reviewed; review it again", p.Rel)
+	}
+	state, err := loadShareState(dir)
+	if err != nil {
+		return nil, err
+	}
+	e, exists := state[p.Rel]
+	switch {
+	case p.Kind == ShareCreate && exists:
+		return nil, fmt.Errorf("%s was shared in the meantime (%s); review it again", p.Rel, e.URL)
+	case p.Kind == ShareUpdate && (!exists || e.GistID != p.entry.GistID || e.SHA256 != p.entry.SHA256):
+		return nil, fmt.Errorf("the share of %s changed since it was reviewed; review it again", p.Rel)
+	}
+
+	res := &ShareResult{}
+	if p.Kind == ShareCreate {
 		// Create the gist first: its ID is needed for the image URLs. It starts
 		// with image placeholders and gets the real links in the push below.
-		if e, err = createGist(filepath.Base(rel), title, docs.WithPlaceholders(content)); err != nil {
-			return err
+		if e, err = createGist(filepath.Base(p.Rel), p.title, docs.WithPlaceholders(content)); err != nil {
+			return nil, err
 		}
 		// Record it right away so a failure below retries as an update
 		// instead of creating a second gist.
-		state[rel] = e
+		state[p.Rel] = e
 		if err := state.save(dir); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	res.URL = e.URL
 
-	if e.Title != title {
-		if err := setGistDescription(e.GistID, title); err != nil {
-			fmt.Fprintln(os.Stderr, "mdv: could not update the gist description:", err)
+	if e.Title != p.title {
+		if err := setGistDescription(e.GistID, p.title); err != nil {
+			res.Problems = append(res.Problems, fmt.Sprint("could not update the gist description: ", err))
 		} else {
-			e.Title = title
+			e.Title = p.title
 		}
 	}
-	files, err := pushToGist(e, content, images)
+	files, err := pushToGist(e, content, p.images)
 	if err != nil {
-		state[rel] = e
+		state[p.Rel] = e
 		_ = state.save(dir)
-		return fmt.Errorf("%s: %w; run mdv share again to retry", e.URL, err)
+		return res, fmt.Errorf("%s: %w; run dgm share again to retry", e.URL, err)
 	}
-	e.SHA256 = hash
+	e.SHA256 = p.hash
 	e.SharedAt = time.Now().UTC().Format(time.RFC3339)
 	e.Images = files
-	state[rel] = e
+	state[p.Rel] = e
 	if err := state.save(dir); err != nil {
-		return err
+		return res, err
 	}
-	if exists {
-		fmt.Println("Updated:", term.Link(e.URL))
-	} else {
-		fmt.Println("Shared:", term.Link(e.URL))
-	}
-	return nil
+	history.RecordFile(dir, p.Rel, history.Share)
+	return res, nil
 }
 
 func createGist(file, title string, content []byte) (shareEntry, error) {
@@ -296,7 +385,7 @@ func deleteGist(id string) (alreadyGone bool, err error) {
 // their raw gist URLs, adds the images, drops images the doc no longer uses
 // and pushes. It returns the image files now in the gist, by content hash.
 func pushToGist(e shareEntry, content []byte, images []docs.Image) (map[string]string, error) {
-	tmp, err := os.MkdirTemp("", "mdv-share-")
+	tmp, err := os.MkdirTemp("", "dgm-share-")
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +443,7 @@ func pushToGist(e shareEntry, content []byte, images []docs.Image) (map[string]s
 	} else if len(bytes.TrimSpace(out)) == 0 {
 		return files, nil
 	}
-	if _, err := gitx.Git(repo, "commit", "--quiet", "-m", "mdv share"); err != nil {
+	if _, err := gitx.Git(repo, "commit", "--quiet", "-m", "dgm share"); err != nil {
 		return nil, err
 	}
 	if _, err := gitx.Git(repo, append(gitCredentials(), "push", "--quiet")...); err != nil {
@@ -370,40 +459,96 @@ func shareRmCmd(dir string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("share rm %w", err)
 	}
-	// The doc itself may be gone already, so look it up by relative path.
-	rel := arg
-	if filepath.IsAbs(arg) || strings.HasPrefix(arg, "~") {
-		p, err := docs.ExpandPath(arg)
-		if err != nil {
-			return err
-		}
-		if rel, err = filepath.Rel(dir, p); err != nil {
-			return err
-		}
+	rel, err := shareRel(dir, arg)
+	if err != nil {
+		return err
 	}
-	rel = filepath.Clean(rel)
 	state, err := loadShareState(dir)
 	if err != nil {
 		return err
 	}
 	e, ok := state[rel]
 	if !ok {
-		return fmt.Errorf("%s is not shared (see mdv share status)", rel)
+		return fmt.Errorf("%s is not shared (see dgm share status)", rel)
 	}
 	if err := term.Confirm(fmt.Sprintf("Delete the gist %s for %s? The link stops working for everyone.", term.Link(e.URL), rel), *yes); err != nil {
 		return err
 	}
-	if gone, err := deleteGist(e.GistID); err != nil {
+	gone, err := Unshare(dir, rel, e.GistID)
+	if err != nil {
 		return err
-	} else if gone {
-		fmt.Println(term.DimStyle.Render("The gist was already gone."))
 	}
-	delete(state, rel)
-	if err := state.save(dir); err != nil {
-		return err
+	if gone {
+		fmt.Println(term.DimStyle.Render("The gist was already gone."))
 	}
 	fmt.Println("Deleted the share for", rel)
 	return nil
+}
+
+// shareRel looks a doc up by its path relative to the docs folder: the doc
+// itself may be gone already.
+func shareRel(dir, arg string) (string, error) {
+	rel := arg
+	if filepath.IsAbs(arg) || strings.HasPrefix(arg, "~") {
+		p, err := docs.ExpandPath(arg)
+		if err != nil {
+			return "", err
+		}
+		if rel, err = filepath.Rel(dir, p); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Clean(rel), nil
+}
+
+// Unshare deletes the gist recorded for rel and forgets it. gistID is the gist
+// the caller confirmed; a different recorded gist is refused.
+func Unshare(dir, rel, gistID string) (alreadyGone bool, err error) {
+	state, err := loadShareState(dir)
+	if err != nil {
+		return false, err
+	}
+	e, ok := state[rel]
+	if !ok {
+		return false, fmt.Errorf("%s is not shared (see dgm share status)", rel)
+	}
+	if e.GistID != gistID {
+		return false, fmt.Errorf("the share of %s changed since it was reviewed; review it again", rel)
+	}
+	if alreadyGone, err = deleteGist(e.GistID); err != nil {
+		return false, err
+	}
+	delete(state, rel)
+	return alreadyGone, state.save(dir)
+}
+
+// Entry is a doc's share as the desktop app shows it.
+type Entry struct {
+	GistID   string `json:"gistId"`
+	URL      string `json:"url"`
+	Title    string `json:"title"`
+	SharedAt string `json:"sharedAt"`
+	Changed  bool   `json:"changed"`
+	Missing  bool   `json:"missing"`
+}
+
+// Status lists every shared doc by its path relative to the docs folder.
+func Status(dir string) (map[string]Entry, error) {
+	state, err := loadShareState(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Entry, len(state))
+	for rel, e := range state {
+		entry := Entry{GistID: e.GistID, URL: e.URL, Title: e.Title, SharedAt: e.SharedAt}
+		if b, err := os.ReadFile(filepath.Join(dir, rel)); err != nil {
+			entry.Missing = true
+		} else if docs.Hash(dir, filepath.Join(dir, rel), b) != e.SHA256 {
+			entry.Changed = true
+		}
+		out[rel] = entry
+	}
+	return out, nil
 }
 
 // gitCredentials makes git authenticate with GITHUB_TOKEN, or with gh's login

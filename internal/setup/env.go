@@ -6,42 +6,50 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
-// ConfigEnvFile is mdv's optional settings file: $MDV_ENV_FILE when set
-// (a ~ prefix is expanded), otherwise $XDG_CONFIG_HOME/mdv/.env, by default
-// ~/.config/mdv/.env. Variables already set in the environment win over the
-// file. MDV_ENV_FILE itself has to come from the environment, not a file.
+// ConfigEnvFile is Dogumentor's optional settings file: $DGM_ENV_FILE when set
+// (a ~ prefix is expanded), otherwise $XDG_CONFIG_HOME/dogumentor/.env, by default
+// ~/.config/dogumentor/.env. Variables already set in the environment win over the
+// file. DGM_ENV_FILE itself has to come from the environment, not a file.
 func ConfigEnvFile() string {
-	if p := os.Getenv("MDV_ENV_FILE"); p != "" {
+	if p := os.Getenv("DGM_ENV_FILE"); p != "" {
 		if abs, err := docs.ExpandPath(p); err == nil {
 			return abs
 		}
 		return p
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
+	base := configBase()
 	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		base = filepath.Join(home, ".config")
+		return ""
 	}
-	return filepath.Join(base, "mdv", ".env")
+	return filepath.Join(base, "dogumentor", ".env")
+}
+
+// configBase is $XDG_CONFIG_HOME, by default ~/.config.
+func configBase() string {
+	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
+		return base
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config")
 }
 
 // EnvFileExplicit reports whether the settings file was chosen with
-// MDV_ENV_FILE. An explicitly chosen file must exist.
-func EnvFileExplicit() bool { return os.Getenv("MDV_ENV_FILE") != "" }
+// DGM_ENV_FILE. An explicitly chosen file must exist.
+func EnvFileExplicit() bool { return os.Getenv("DGM_ENV_FILE") != "" }
 
 // LoadEnvFile reads KEY=VALUE lines into the environment. Blank lines,
 // # comments and an optional "export " prefix are allowed; values may be
 // wrapped in single or double quotes.
 //
 // If the file doesn't exist, what happens depends on where the path came from:
-//   - ~/.config/mdv/.env (the default): fine, mdv runs without settings.
-//   - a path set with MDV_ENV_FILE: an error, because the user asked for
+//   - ~/.config/dogumentor/.env (the default): fine, Dogumentor runs without settings.
+//   - a path set with DGM_ENV_FILE: an error, because the user asked for
 //     that file and probably mistyped the path.
 func LoadEnvFile(path string) error {
 	values, _, err := parseEnvFile(path)

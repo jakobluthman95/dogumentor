@@ -10,12 +10,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/gitx"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/gitx"
 )
 
 const newUsage = `Usage:
-  mdv new <type> [TICKET] <slug> [flags]   start a doc from the template for <type>
+  dgm new <type> [TICKET] <slug> [flags]   start a doc from the template for <type>
 
   types: investigation, plan, summary, bug, how-to, reference
 
@@ -26,7 +26,7 @@ const newUsage = `Usage:
 
 Writes {docs}/{repo}/[{app}/]TICKET-slug.md with an agent index (ticket, repo,
 app, branch and dates filled in) and the sections for <type>. It never
-overwrites an existing file. Fill it in, then run mdv check on it.`
+overwrites an existing file. Fill it in, then run dgm check on it.`
 
 func New(dir string, args []string) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
@@ -50,7 +50,7 @@ func New(dir string, args []string) error {
 		args = fs.Args()[1:]
 	}
 	if len(pos) < 2 || len(pos) > 3 {
-		return errors.New("new needs <type> [TICKET] <slug> (see mdv new --help)")
+		return errors.New("new needs <type> [TICKET] <slug> (see dgm new --help)")
 	}
 	t, ok := docs.LookupType(pos[0])
 	if !ok {
@@ -60,7 +60,7 @@ func New(dir string, args []string) error {
 	if len(pos) == 3 {
 		ticket = strings.ToUpper(pos[1])
 	} else if m := docs.TicketInName.FindStringSubmatch(slug); m != nil && m[0] == slug {
-		return errors.New("new needs a slug after the ticket, e.g. mdv new summary TAP-123 fetch-header-bug")
+		return errors.New("new needs a slug after the ticket, e.g. dgm new summary TAP-123 fetch-header-bug")
 	}
 	slug = kebab(slug)
 	if slug == "" {
