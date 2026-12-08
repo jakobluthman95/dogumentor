@@ -9,13 +9,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 const findUsage = `Usage:
-  mdv find [terms…] [flags]   find docs by agent index and text, best match first (read-only)
-  mdv find --unindexed        list docs without an agent index
+  dgm find [terms…] [flags]   find docs by agent index and text, best match first (read-only)
+  dgm find --unindexed        list docs without an agent index
 
   --ticket <T>   only docs for ticket T (or that list it under related)
   --repo <R>     only docs for repo R
@@ -298,4 +298,33 @@ func Run(dir string, args []string) error {
 		}
 	}
 	return nil
+}
+
+// Query is a search like dgm find's: free-text terms plus filters.
+type Query struct {
+	Terms  []string
+	Ticket string
+	Repo   string
+	App    string
+	Status string
+	Path   string
+}
+
+// Result is one match, as dgm find --json prints it.
+type Result = findResult
+
+// Find runs the same search as dgm find and returns at most limit results.
+func Find(dir string, q Query, limit int) []Result {
+	out := findDocs(dir, findQuery{
+		terms:  q.Terms,
+		ticket: q.Ticket,
+		repo:   q.Repo,
+		app:    q.App,
+		status: q.Status,
+		pp:     q.Path,
+	}, limit)
+	if out == nil {
+		out = []Result{}
+	}
+	return out
 }

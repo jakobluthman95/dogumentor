@@ -7,10 +7,10 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
-// CheckAccess reports whether mdv share can work with the current settings.
+// CheckAccess reports whether dgm share can work with the current settings.
 // GitHub is optional: without a token or the gh CLI it is not set up.
 func CheckAccess() (term.Access, string) {
 	if githubToken() != "" {
@@ -25,7 +25,7 @@ func CheckAccess() (term.Access, string) {
 		return term.AccessOK, fmt.Sprintf("GITHUB_TOKEN works (%s); it needs gist read/write access", u.Login)
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
-		return term.NotSetUp, "not set up (optional, only for mdv share)"
+		return term.NotSetUp, "not set up (optional, only for dgm share)"
 	}
 	out, err := exec.Command("gh", "auth", "status").CombinedOutput()
 	if err != nil {

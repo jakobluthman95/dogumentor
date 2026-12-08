@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
 // Notion's Markdown cannot reference uploaded files, so local images are pushed

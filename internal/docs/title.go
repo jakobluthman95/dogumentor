@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 var TicketInName = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]+-\d+)`)

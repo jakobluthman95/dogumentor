@@ -231,7 +231,7 @@ func TestPushToDatabase(t *testing.T) {
 		t.Fatalf("state entry = %+v", e)
 	}
 
-	// Properties-only update of the entry mdv created: the content is not replaced.
+	// Properties-only update of the entry Dogumentor created: the content is not replaced.
 	if err := notionPushCmd(dir, []string{"TAP-1-test.md", "--prop", "Category=Reference", "--yes"}); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestPushToDatabase(t *testing.T) {
 			t.Errorf("wrote to a database: %s", r)
 		}
 		if r != "POST /v1/pages" && !strings.HasPrefix(path, "/v1/pages/"+testPageID) {
-			t.Errorf("wrote outside the entry mdv created: %s", r)
+			t.Errorf("wrote outside the entry Dogumentor created: %s", r)
 		}
 		if strings.HasSuffix(path, "/markdown") {
 			t.Errorf("properties-only flow replaced content: %s", r)
@@ -270,5 +270,55 @@ func TestPushPropRules(t *testing.T) {
 	state.save(dir)
 	if err := notionPushCmd(dir, []string{"a.md", "--prop", "Category=x", "--yes"}); err == nil || !strings.Contains(err.Error(), "not a database entry") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestApplyPushRefusesStalePlans(t *testing.T) {
+	fake := &fakeNotion{}
+	srv := httptest.NewServer(fake.handler(t))
+	defer srv.Close()
+	t.Setenv("NOTION_API_TOKEN", "secret_test")
+	t.Setenv("NOTION_API_BASE_URL", srv.URL)
+
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(doc, []byte("# A\n\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanPush(dir, "a.md", PushOptions{Private: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Kind != PushCreate || plan.Title != "A" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if err := os.WriteFile(doc, []byte("# A\n\nedited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyPush(dir, plan); err == nil || !strings.Contains(err.Error(), "changed since the push was reviewed") {
+		t.Errorf("applied a plan for an edited doc: %v", err)
+	}
+
+	plan, err = PlanPush(dir, "a.md", PushOptions{Private: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyPush(dir, plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyPush(dir, plan); err == nil || !strings.Contains(err.Error(), "in the meantime") {
+		t.Errorf("created a second page from the same plan: %v", err)
+	}
+	posts := 0
+	for _, r := range fake.requests {
+		if r == "POST /v1/pages" {
+			posts++
+		}
+	}
+	if posts != 1 {
+		t.Errorf("created %d pages, want 1", posts)
+	}
+	if versions, _ := os.ReadDir(filepath.Join(dir, ".dogumentor", "history", "a.md")); len(versions) != 1 {
+		t.Errorf("history versions after push = %d, want 1", len(versions))
 	}
 }

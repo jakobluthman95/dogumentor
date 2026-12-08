@@ -11,11 +11,11 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/notion"
-	"github.com/jakobluthman95/mdv/internal/render"
-	"github.com/jakobluthman95/mdv/internal/search"
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/notion"
+	"github.com/jakobluthman95/dogumentor/internal/render"
+	"github.com/jakobluthman95/dogumentor/internal/search"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 type mode int
@@ -69,7 +69,7 @@ type model struct {
 
 func newModel(dir, file, style string) model {
 	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
-	l.Title = "mdv · " + term.Tildify(dir)
+	l.Title = "Dogumentor · " + term.Tildify(dir)
 	l.SetStatusBarItemName("file", "files")
 	l.SetShowHelp(true)
 

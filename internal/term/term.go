@@ -73,7 +73,7 @@ func ParseFileArgs(fs *flag.FlagSet, args []string) (string, error) {
 		return "", err
 	}
 	if fs.NArg() == 0 {
-		return "", errors.New("needs a file (see mdv share --help)")
+		return "", errors.New("needs a file (see dgm share --help)")
 	}
 	arg := fs.Arg(0)
 	if err := fs.Parse(fs.Args()[1:]); err != nil {

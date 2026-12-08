@@ -14,15 +14,14 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
-	"github.com/jakobluthman95/mdv/internal/check"
-	"github.com/jakobluthman95/mdv/internal/docs"
-	"github.com/jakobluthman95/mdv/internal/gitx"
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/check"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/gitx"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
-// notionStateFile records every Notion page mdv created. mdv only ever writes to
+// notionStateFile records every Notion page Dogumentor created. Dogumentor only ever writes to
 // pages listed here, so pages it did not create are never touched.
 const notionStateFile = ".notion.json"
 
@@ -30,7 +29,7 @@ type notionEntry struct {
 	PageID   string `json:"pageId"`
 	URL      string `json:"url"`
 	ParentID string `json:"parentId"`
-	// DataSourceID is set for entries mdv created in a database (ParentID is
+	// DataSourceID is set for entries Dogumentor created in a database (ParentID is
 	// then the database ID). Its schema is used to check --prop values.
 	DataSourceID   string `json:"dataSourceId,omitempty"`
 	SHA256         string `json:"sha256"`
@@ -110,17 +109,17 @@ func (s State) Status(dir, rel, path string) SyncState {
 // --- commands ---
 
 const notionUsage = `Usage:
-  mdv notion status                          list docs and their Notion sync state
-  mdv notion push <file.md> --parent <page>  create a Notion page under <page> (URL or ID)
-  mdv notion push <file.md> --private        create a top-level private Notion page
-  mdv notion push <file.md> --database <db>  add the doc as a new entry in an existing
+  dgm notion status                          list docs and their Notion sync state
+  dgm notion push <file.md> --parent <page>  create a Notion page under <page> (URL or ID)
+  dgm notion push <file.md> --private        create a top-level private Notion page
+  dgm notion push <file.md> --database <db>  add the doc as a new entry in an existing
                                              database (URL, view URL or ID)
-  mdv notion push <file.md>                  update the page mdv created for <file.md>
-  mdv notion diff <file.md>                  show what an update would change (read-only)
-  mdv notion schema <db> [--json]            list a database's properties and options, and
+  dgm notion push <file.md>                  update the page Dogumentor created for <file.md>
+  dgm notion diff <file.md>                  show what an update would change (read-only)
+  dgm notion schema <db> [--json]            list a database's properties and options, and
                                              which ones --prop can set (read-only)
-  mdv notion info <page> [--json]            show a page's title, parent, last edit and
-                                             whether mdv created it (read-only)
+  dgm notion info <page> [--json]            show a page's title, parent, last edit and
+                                             whether Dogumentor created it (read-only)
 
   --title <title>  page title (a leading emoji becomes the icon). New pages
                    suggest the doc's H1 (or file name) and ask for a title.
@@ -129,7 +128,7 @@ const notionUsage = `Usage:
                    multi_select (comma-separated), status, date, text, number,
                    checkbox, url, email, phone and one-way relations (page URLs
                    or IDs). Option values must already exist in the database.
-                   Works on new entries and on updates of entries mdv created.
+                   Works on new entries and on updates of entries Dogumentor created.
   --yes            skip the prompts (the suggested title is used)
 
 Updates show a diff against the last pushed version before asking.
@@ -142,7 +141,7 @@ creates or changes databases, their properties or their options, and never
 sets two-way relations (they would change the linked pages too).
 
 Uses NOTION_API_TOKEN (direct API) when set, otherwise the ntn CLI and its
-ntn login. See .env.example and mdv doctor.`
+ntn login. See .env.example and dgm doctor.`
 
 func Run(dir string, args []string) error {
 	if len(args) == 0 {
@@ -164,7 +163,7 @@ func Run(dir string, args []string) error {
 		fmt.Println(notionUsage)
 		return nil
 	}
-	return fmt.Errorf("unknown notion command %q (see mdv notion --help)", args[0])
+	return fmt.Errorf("unknown notion command %q (see dgm notion --help)", args[0])
 }
 
 func notionStatusCmd(dir string) error {
@@ -206,7 +205,7 @@ func notionPushCmd(dir string, args []string) error {
 		return err
 	}
 	if fs.NArg() == 0 {
-		return errors.New("push needs a file (see mdv notion --help)")
+		return errors.New("push needs a file (see dgm notion --help)")
 	}
 	arg := fs.Arg(0)
 	if err := fs.Parse(fs.Args()[1:]); err != nil {
@@ -216,225 +215,39 @@ func notionPushCmd(dir string, args []string) error {
 		return errors.New("push takes exactly one file")
 	}
 
-	path, rel, err := docs.ResolveDoc(dir, arg)
+	if path, _, err := docs.ResolveDoc(dir, arg); err == nil {
+		check.Warnings(path)
+	}
+	plan, err := PlanPush(dir, arg, PushOptions{
+		Parent: *parent, Private: *private, Database: *database,
+		Title: *titleFlag, Props: rawProps,
+	})
 	if err != nil {
 		return err
 	}
-	content, err := docs.ReadDocBody(path)
+	for _, note := range plan.Notes {
+		fmt.Println(term.DimStyle.Render(note))
+	}
+	switch plan.Kind {
+	case PushUpToDate:
+		fmt.Println("Up to date:", term.Link(plan.URL))
+		return nil
+	case PushContent:
+		fmt.Print(plan.Diff)
+	case PushCreate:
+		if plan.Title, err = term.AskTitle(plan.Title, *yes); err != nil {
+			return err
+		}
+	}
+	if err := term.Confirm(plan.Question(), *yes); err != nil {
+		return err
+	}
+	res, err := ApplyPush(dir, plan)
+	printPushResult(res)
 	if err != nil {
 		return err
 	}
-	check.Warnings(path)
-	icon, title, body := docs.SplitTitle(content)
-	images, err := docs.LocalImages(dir, path, content)
-	if err != nil {
-		return err
-	}
-	body = docs.WithPlaceholders(body)
-	state, err := LoadState(dir)
-	if err != nil {
-		return err
-	}
-
-	var pageID, parentID, dataSourceID string
-	var props map[string]any
-	var propSummary []string
-	contentWritten := true
-	var previousImages map[string]string
-	uploads := map[string]string{}
-	if e, ok := state[rel]; ok {
-		if *parent != "" || *private || *database != "" {
-			return fmt.Errorf("%s is already in Notion (%s); --parent, --private and --database only apply to new pages", rel, e.URL)
-		}
-		if len(rawProps) > 0 && e.DataSourceID == "" {
-			return fmt.Errorf("%s is not a database entry; --prop only applies to pages mdv created in a database", rel)
-		}
-		contentChanged := state.Status(dir, rel, path) != synced
-		if !contentChanged && len(rawProps) == 0 {
-			seedSnapshot(dir, e.PageID, content)
-			fmt.Println("Up to date:", term.Link(e.URL))
-			return nil
-		}
-		page, err := getPage(e.PageID)
-		if err != nil {
-			return err
-		}
-		if page.InTrash {
-			return fmt.Errorf("the Notion page for %s is in the trash; restore it or remove its entry from %s", rel, notionStateFile)
-		}
-		if page.LastEditedTime != e.LastEditedTime || page.LastEditedBy.ID != e.LastEditedBy {
-			if e.NotionHash == "" {
-				return fmt.Errorf("%s was edited in Notion since the last push (%s); not overwriting", e.URL, page.LastEditedTime)
-			}
-			current, err := pageContentHash(e.PageID, e.markdownVersion())
-			if err != nil {
-				return err
-			}
-			if current != e.NotionHash {
-				return fmt.Errorf("the content of %s was edited in Notion since the last push (%s); not overwriting", e.URL, page.LastEditedTime)
-			}
-			fmt.Println(term.DimStyle.Render("The page changed in Notion since the last push, but not its content (for example sharing or permissions)."))
-		}
-		switch {
-		case *titleFlag != "":
-			title = *titleFlag
-		case e.Title != "":
-			title = e.Title
-		}
-		if len(rawProps) > 0 {
-			ds, err := getDataSource(e.DataSourceID)
-			if err != nil {
-				return fmt.Errorf("cannot read the database of %s: %w", rel, err)
-			}
-			if props, propSummary, err = buildProps(ds, rawProps, getPage); err != nil {
-				return err
-			}
-		}
-		previousImages = e.Images
-		for sha, id := range e.Images {
-			uploads[sha] = id
-		}
-		if contentChanged {
-			diff, err := pageDiff(dir, rel, e, content, body)
-			if err != nil {
-				return err
-			}
-			fmt.Print(diff + imageChanges(e, images))
-			if err := term.Confirm(fmt.Sprintf("Replace the content of %s (%q) with %s%s%s?", term.Link(e.URL), title, rel, imageSummary(images, uploads), propsSummary(propSummary)), *yes); err != nil {
-				return err
-			}
-			if err := uploadImages(images, uploads); err != nil {
-				return err
-			}
-			warnings, err := editPage(e.PageID, body)
-			if err != nil {
-				return err
-			}
-			printNotionWarnings(warnings)
-		} else if err := term.Confirm(fmt.Sprintf("Update the properties of %s (%q)%s?", term.Link(e.URL), title, propsSummary(propSummary)), *yes); err != nil {
-			return err
-		}
-		pageID, parentID, dataSourceID = e.PageID, e.ParentID, e.DataSourceID
-		contentWritten = contentChanged
-	} else {
-		targets := 0
-		for _, set := range []bool{*parent != "", *private, *database != ""} {
-			if set {
-				targets++
-			}
-		}
-		if targets != 1 {
-			return fmt.Errorf("%s is not in Notion yet; pass one of --parent <page URL or ID>, --database <database URL or ID> or --private", rel)
-		}
-		if len(rawProps) > 0 && *database == "" {
-			return errors.New("--prop only applies to database entries (--database)")
-		}
-		where := "your private pages"
-		switch {
-		case *database != "":
-			ds, err := resolveDataSource(*database)
-			if err != nil {
-				return err
-			}
-			if props, propSummary, err = buildProps(ds, rawProps, getPage); err != nil {
-				return err
-			}
-			parentID, dataSourceID = ds.Parent.DatabaseID, ds.ID
-			where = fmt.Sprintf("the database %q", ds.name())
-			if ds.DatabaseURL != "" {
-				where += " (" + term.Link(ds.DatabaseURL) + ")"
-			}
-		case !*private:
-			if parentID, err = parsePageID(*parent); err != nil {
-				return err
-			}
-			p, err := getPage(parentID)
-			if err != nil {
-				return fmt.Errorf("cannot read parent page: %w", err)
-			}
-			where = fmt.Sprintf("%q (%s)", p.title(), term.Link(p.URL))
-		}
-		suggested := *titleFlag
-		if suggested == "" {
-			suggested = strings.TrimSpace(icon + " " + title)
-		}
-		if suggested == "" {
-			suggested = docs.TitleFromFile(rel)
-		}
-		if title, err = term.AskTitle(suggested, *yes); err != nil {
-			return err
-		}
-		what := "page"
-		if dataSourceID != "" {
-			what = "entry"
-		}
-		if err := term.Confirm(fmt.Sprintf("Create a new %s %q from %s%s%s in %s?", what, title, rel, imageSummary(images, uploads), propsSummary(propSummary), where), *yes); err != nil {
-			return err
-		}
-		// Upload first: a failed upload leaves Notion untouched
-		if err := uploadImages(images, uploads); err != nil {
-			return err
-		}
-		var warnings []notionWarning
-		if pageID, warnings, err = createPage(parentID, dataSourceID, title, body, props); err != nil {
-			return err
-		}
-		printNotionWarnings(warnings)
-	}
-
-	if head, tail, ok := strings.Cut(title, " "); ok && docs.IsEmoji(head) {
-		icon, title = head, strings.TrimSpace(tail)
-	}
-	if err := setTitleIcon(pageID, title, icon, props); err != nil {
-		fmt.Fprintln(os.Stderr, "mdv: content pushed, but setting the title/icon/properties failed:", err)
-	}
-	// The page is written either way: record it, but leave it "changed" when
-	// images failed so the next push retries
-	var imageErr error
-	if contentWritten {
-		imageErr = attachImages(pageID, images, uploads)
-	}
-	hash, attached := docs.Hash(dir, path, content), map[string]string{}
-	for _, image := range images {
-		attached[image.SHA] = uploads[image.SHA]
-	}
-	if imageErr != nil {
-		hash, attached = "", previousImages
-	}
-
-	// Read the page back so the next push can tell whether anyone else edited it.
-	notionHash, err := pageContentHash(pageID, markdownVersion)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "mdv: pushed, but could not fingerprint the page content:", err)
-	}
-	page, err := getPage(pageID)
-	if err != nil {
-		return fmt.Errorf("page written but could not be read back: %w", err)
-	}
-	state[rel] = notionEntry{
-		PageID:          page.ID,
-		URL:             page.URL,
-		ParentID:        parentID,
-		DataSourceID:    dataSourceID,
-		SHA256:          hash,
-		SyncedAt:        time.Now().UTC().Format(time.RFC3339),
-		LastEditedTime:  page.LastEditedTime,
-		LastEditedBy:    page.LastEditedBy.ID,
-		Title:           strings.TrimSpace(icon + " " + title),
-		Images:          attached,
-		NotionHash:      notionHash,
-		MarkdownVersion: markdownVersion,
-	}
-	if err := state.save(dir); err != nil {
-		return err
-	}
-	if err := saveSnapshot(dir, page.ID, content); err != nil {
-		fmt.Fprintln(os.Stderr, "mdv: pushed, but saving the snapshot for the next diff failed:", err)
-	}
-	if imageErr != nil {
-		return fmt.Errorf("page pushed (%s), but images failed: %w; push again to retry", page.URL, imageErr)
-	}
-	fmt.Println("Pushed:", term.Link(page.URL))
+	fmt.Println("Pushed:", term.Link(res.URL))
 	return nil
 }
 
@@ -499,7 +312,7 @@ func notionDiffCmd(dir string, args []string) error {
 }
 
 // Snapshots of the last pushed content live in <docs>/.notion/<page ID>.md.
-// mdv refuses to push over edits made in Notion, so a snapshot always matches
+// Dogumentor refuses to push over edits made in Notion, so a snapshot always matches
 // what is on the page.
 func snapshotPath(dir, pageID string) string {
 	return filepath.Join(dir, ".notion", pageID+".md")
@@ -521,24 +334,39 @@ func seedSnapshot(dir, pageID string, content []byte) {
 	}
 }
 
-// pageDiff shows what pushing content would change on the page. Without a
+// diffSides returns the last pushed content and the content to push. Without a
 // snapshot (pages pushed before snapshots existed) it compares the body with
 // Notion's own Markdown export, which also shows formatting differences.
-func pageDiff(dir, rel string, e notionEntry, content, body []byte) (string, error) {
-	old, err := os.ReadFile(snapshotPath(dir, e.PageID))
-	note := ""
+func diffSides(dir string, e notionEntry, content, body []byte) (old, cur []byte, note string, err error) {
+	old, err = os.ReadFile(snapshotPath(dir, e.PageID))
 	if errors.Is(err, os.ErrNotExist) {
 		if old, err = getMarkdown(e.PageID, markdownVersion); err != nil {
-			return "", err
+			return nil, nil, "", err
 		}
-		content = body
-		note = term.DimStyle.Render("No snapshot from an earlier push: comparing with Notion's Markdown export, so formatting differences show too.") + "\n"
-	} else if err != nil {
+		return old, body, "No snapshot from an earlier push: comparing with Notion's Markdown export, so formatting differences show too.", nil
+	}
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return old, content, "", nil
+}
+
+// pageDiff shows what pushing content would change on the page.
+func pageDiff(dir, rel string, e notionEntry, content, body []byte) (string, error) {
+	old, cur, note, err := diffSides(dir, e, content, body)
+	if err != nil {
 		return "", err
 	}
-	diff, err := gitx.Diff("notion", "local", rel, old, content)
+	return renderDiff(rel, old, cur, note)
+}
+
+func renderDiff(rel string, old, cur []byte, note string) (string, error) {
+	diff, err := gitx.Diff("notion", "local", rel, old, cur)
 	if err != nil || diff == "" {
 		return "", err
+	}
+	if note != "" {
+		note = term.DimStyle.Render(note) + "\n"
 	}
 	return note + diff, nil
 }
@@ -734,11 +562,11 @@ func printNotionWarnings(warnings []notionWarning) {
 		fmt.Fprintf(os.Stderr, "⚠️ Notion: %s: %s\n", w.Code, w.Message)
 	}
 	if len(warnings) > 0 {
-		fmt.Fprintln(os.Stderr, "Some content may not look as intended in Notion; see skills/mdv-docs/notion-markdown.md.")
+		fmt.Fprintln(os.Stderr, "Some content may not look as intended in Notion; see skills/dogumentor/notion-markdown.md.")
 	}
 }
 
-// setTitleIcon sets the title, icon and any database properties of a page mdv
+// setTitleIcon sets the title, icon and any database properties of a page Dogumentor
 // created.
 func setTitleIcon(id, title, icon string, extra map[string]any) error {
 	req := map[string]any{}

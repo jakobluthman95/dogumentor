@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/jakobluthman95/mdv/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
 const (

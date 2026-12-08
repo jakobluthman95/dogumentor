@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
 type schemaProperty struct {
@@ -98,7 +98,7 @@ func (s schemaInfo) String() string {
 			fmt.Fprintf(&b, "    options: %s\n", strings.Join(p.Options, ", "))
 		}
 	}
-	b.WriteString("\n✓ can be set with mdv notion push --prop \"Name=value\" (title: --title)\n")
+	b.WriteString("\n✓ can be set with dgm notion push --prop \"Name=value\" (title: --title)\n")
 	return b.String()
 }
 
@@ -107,7 +107,7 @@ func notionSchemaCmd(args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	arg, err := term.ParseFileArgs(fs, args)
 	if err != nil {
-		return errors.New("schema takes one database URL or ID (see mdv notion --help)")
+		return errors.New("schema takes one database URL or ID (see dgm notion --help)")
 	}
 	d, err := resolveDataSource(arg)
 	if err != nil {
@@ -124,7 +124,7 @@ type pageInfo struct {
 	ParentID       string `json:"parentId,omitempty"`
 	LastEditedTime string `json:"lastEditedTime"`
 	InTrash        bool   `json:"inTrash"`
-	CreatedByMdv   bool   `json:"createdByMdv"`
+	CreatedByUs    bool   `json:"createdByDogumentor"`
 	Doc            string `json:"doc,omitempty"`
 	SyncState      string `json:"syncState,omitempty"`
 }
@@ -144,7 +144,7 @@ func describePage(dir string, p notionPage, state State) pageInfo {
 	}
 	for rel, e := range state {
 		if e.PageID == p.ID {
-			info.CreatedByMdv, info.Doc = true, rel
+			info.CreatedByUs, info.Doc = true, rel
 			info.SyncState = state.Status(dir, rel, filepath.Join(dir, rel)).String()
 			break
 		}
@@ -163,10 +163,10 @@ func (p pageInfo) String() string {
 	if p.InTrash {
 		b.WriteString("  in trash     yes\n")
 	}
-	if p.CreatedByMdv {
-		fmt.Fprintf(&b, "  created by   mdv, from %s (%s)\n", p.Doc, p.SyncState)
+	if p.CreatedByUs {
+		fmt.Fprintf(&b, "  created by   Dogumentor, from %s (%s)\n", p.Doc, p.SyncState)
 	} else {
-		b.WriteString("  created by   not mdv: mdv won't write to this page\n")
+		b.WriteString("  created by   not Dogumentor: Dogumentor won't write to this page\n")
 	}
 	return b.String()
 }
@@ -176,7 +176,7 @@ func notionInfoCmd(dir string, args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	arg, err := term.ParseFileArgs(fs, args)
 	if err != nil {
-		return errors.New("info takes one page URL or ID (see mdv notion --help)")
+		return errors.New("info takes one page URL or ID (see dgm notion --help)")
 	}
 	id, err := parsePageID(arg)
 	if err != nil {

@@ -10,7 +10,7 @@ import (
 )
 
 func Dir() (string, error) {
-	if d := os.Getenv("MDV_DIR"); d != "" {
+	if d := os.Getenv("DGM_DIR"); d != "" {
 		return ExpandPath(d)
 	}
 	home, err := os.UserHomeDir()

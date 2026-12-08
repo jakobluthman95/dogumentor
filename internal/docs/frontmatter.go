@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jakobluthman95/mdv/internal/term"
+	"github.com/jakobluthman95/dogumentor/internal/term"
 	"gopkg.in/yaml.v3"
 )
 
@@ -159,7 +159,7 @@ func ReadDocBody(path string) ([]byte, error) {
 	}
 	_, body, _, ferr := SplitFrontmatter(b)
 	if ferr != nil {
-		fmt.Fprintf(os.Stderr, "mdv: %s: %v\n", term.Tildify(path), ferr)
+		fmt.Fprintf(os.Stderr, "dgm: %s: %v\n", term.Tildify(path), ferr)
 	}
 	return body, nil
 }

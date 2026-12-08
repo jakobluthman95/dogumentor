@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jakobluthman95/mdv/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
 const sampleIndex = "---\nticket: TAP-1\nrepo: web-monorepo\napps: [web-app]\ntype: summary\nstatus: done\nsummary: Did the thing.\nkeywords: [axios, fetch]\npr: 42\ncaveats:\n  - Watch out\nupdated: 2026-11-27\n---\n"
