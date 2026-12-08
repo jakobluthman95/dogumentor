@@ -1,0 +1,549 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/review"
+)
+
+const EventReviewChanged = "review:changed"
+
+// ReviewService serves review requests from agents (Claude Code hooks, the
+// Dogumentor CLI and the MCP server) on a unix socket, and lets the UI comment on
+// and decide reviews.
+type ReviewService struct {
+	dir string
+	win *application.WebviewWindow
+
+	mu       sync.Mutex
+	decided  map[string]chan struct{}
+	blocking map[string]bool
+	agents   map[string]*liveAgent
+	srv      *http.Server
+}
+
+type liveAgent struct {
+	info  review.AgentInfo
+	conns int
+	since time.Time
+}
+
+// Target is somewhere a review started in the app can go.
+type Target struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Delivery string `json:"delivery"`
+}
+
+// SubmitResult is a decided review plus a note on how it travels.
+type SubmitResult struct {
+	Review *review.Review `json:"review"`
+	Note   string         `json:"note"`
+}
+
+func newReviewService(dir string) *ReviewService {
+	return &ReviewService{
+		dir:      dir,
+		decided:  map[string]chan struct{}{},
+		blocking: map[string]bool{},
+		agents:   map[string]*liveAgent{},
+	}
+}
+
+func (s *ReviewService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	s.closeAbandoned()
+	sock := review.SocketPath(s.dir)
+	if review.Running(s.dir) {
+		log.Printf("dgm: another Dogumentor app is already serving reviews on %s", sock)
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		return err
+	}
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		log.Printf("dgm: review socket: %v", err)
+		return nil
+	}
+	_ = os.Chmod(sock, 0o600)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("POST /reviews", s.handleRequest)
+	mux.HandleFunc("GET /reviews/{id}/wait", s.handleWait)
+	mux.HandleFunc("POST /agents", s.handleAgent)
+	s.srv = &http.Server{Handler: mux}
+	go func() {
+		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("dgm: review socket: %v", err)
+		}
+	}()
+	return nil
+}
+
+func (s *ReviewService) ServiceShutdown() error {
+	if s.srv != nil {
+		_ = s.srv.Close()
+		_ = os.Remove(review.SocketPath(s.dir))
+	}
+	return nil
+}
+
+// closeAbandoned dismisses agents' reviews left open by an earlier run:
+// nobody is waiting for them any more.
+func (s *ReviewService) closeAbandoned() {
+	all, _ := review.List(s.dir)
+	for _, r := range all {
+		if r.Origin == review.FromAgent && r.Decision == review.Open {
+			s.dismiss(r)
+		}
+	}
+}
+
+func (s *ReviewService) dismiss(r *review.Review) {
+	r.Decision = review.Dismissed
+	r.Decided = time.Now()
+	_ = review.Save(s.dir, r)
+	s.signal(r.ID)
+}
+
+func (s *ReviewService) decidedCh(id string) chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch, ok := s.decided[id]
+	if !ok {
+		ch = make(chan struct{})
+		s.decided[id] = ch
+	}
+	return ch
+}
+
+func (s *ReviewService) signal(id string) {
+	s.mu.Lock()
+	if ch, ok := s.decided[id]; ok {
+		close(ch)
+		delete(s.decided, id)
+	}
+	s.mu.Unlock()
+	s.changed(id)
+}
+
+func (s *ReviewService) handleRequest(w http.ResponseWriter, req *http.Request) {
+	var r review.Review
+	if err := json.NewDecoder(req.Body).Decode(&r); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if r.Kind != review.Plan && r.Kind != review.Doc {
+		http.Error(w, "unknown review kind", http.StatusBadRequest)
+		return
+	}
+	async := req.URL.Query().Get("async") == "1"
+	if async && !s.agentConnected(r.Agent) {
+		http.Error(w, "an async review needs a connected agent", http.StatusBadRequest)
+		return
+	}
+	r.ID = review.NewID()
+	r.Origin = review.FromAgent
+	r.Decision = review.Open
+	r.Created = time.Now()
+	if r.Kind == review.Doc {
+		if draft := review.Draft(s.dir, r.Rel); draft != nil {
+			r.Comments, r.Note = draft.Comments, draft.Note
+			_ = review.Delete(s.dir, draft.ID)
+		}
+	}
+	if !async {
+		s.mu.Lock()
+		s.blocking[r.ID] = true
+		s.mu.Unlock()
+	}
+	if err := review.Save(s.dir, &r); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	done := s.decidedCh(r.ID)
+	s.changed(r.ID)
+	s.focus()
+
+	if async {
+		writeJSON(w, &r)
+		return
+	}
+	select {
+	case <-done:
+	case <-req.Context().Done():
+		s.mu.Lock()
+		delete(s.blocking, r.ID)
+		s.mu.Unlock()
+		if cur, err := review.Load(s.dir, r.ID); err == nil && cur.Decision == review.Open {
+			s.dismiss(cur)
+		}
+		return
+	}
+	s.mu.Lock()
+	delete(s.blocking, r.ID)
+	s.mu.Unlock()
+	cur, err := review.Load(s.dir, r.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, cur)
+}
+
+func (s *ReviewService) handleWait(w http.ResponseWriter, req *http.Request) {
+	id := req.PathValue("id")
+	secs, _ := strconv.Atoi(req.URL.Query().Get("timeout"))
+	secs = max(1, min(secs, 55))
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		http.Error(w, "no such review", http.StatusNotFound)
+		return
+	}
+	if r.Decision == review.Open {
+		select {
+		case <-s.decidedCh(id):
+		case <-time.After(time.Duration(secs) * time.Second):
+		case <-req.Context().Done():
+			return
+		}
+		if r, err = review.Load(s.dir, id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	writeJSON(w, r)
+}
+
+// handleAgent keeps an MCP server registered while its request is open.
+func (s *ReviewService) handleAgent(w http.ResponseWriter, req *http.Request) {
+	var info review.AgentInfo
+	if err := json.NewDecoder(req.Body).Decode(&info); err != nil || info.ID == "" {
+		http.Error(w, "bad agent", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	a, ok := s.agents[info.ID]
+	if !ok {
+		a = &liveAgent{info: info, since: time.Now()}
+		s.agents[info.ID] = a
+	}
+	a.conns++
+	s.mu.Unlock()
+	s.changed("")
+	w.WriteHeader(http.StatusOK)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	<-req.Context().Done()
+
+	s.mu.Lock()
+	a.conns--
+	gone := a.conns == 0
+	if gone {
+		delete(s.agents, info.ID)
+	}
+	s.mu.Unlock()
+	if !gone {
+		return
+	}
+	all, _ := review.List(s.dir)
+	for _, r := range all {
+		if r.Agent == info.ID && r.Origin == review.FromAgent && r.Decision == review.Open {
+			s.dismiss(r)
+		}
+	}
+	s.changed("")
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *ReviewService) focus() {
+	if application.Get() == nil {
+		return
+	}
+	application.InvokeAsync(func() {
+		if app := application.Get(); app != nil {
+			app.Show()
+		}
+		if s.win != nil {
+			s.win.Show()
+			s.win.UnMinimise()
+			s.win.Focus()
+		}
+	})
+}
+
+func (s *ReviewService) changed(id string) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(EventReviewChanged, id)
+	}
+}
+
+func (s *ReviewService) agentConnected(id string) bool {
+	if id == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.agents[id]
+	return ok
+}
+
+// isWaiting reports whether an agent is still waiting for a review.
+func (s *ReviewService) isWaiting(r *review.Review) bool {
+	s.mu.Lock()
+	blocking := s.blocking[r.ID]
+	s.mu.Unlock()
+	return blocking || s.agentConnected(r.Agent)
+}
+
+// Pending lists the reviews agents are waiting for, oldest first.
+func (s *ReviewService) Pending() []*review.Review {
+	all, _ := review.List(s.dir)
+	out := []*review.Review{}
+	for i := len(all) - 1; i >= 0; i-- {
+		if r := all[i]; r.Origin == review.FromAgent && r.Decision == review.Open && s.isWaiting(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Plans lists plan reviews from the last week, newest first.
+func (s *ReviewService) Plans() []*review.Review {
+	all, _ := review.List(s.dir)
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	out := []*review.Review{}
+	for _, r := range all {
+		if r.Kind == review.Plan && r.Created.After(cutoff) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (s *ReviewService) Get(id string) (*review.Review, error) { return review.Load(s.dir, id) }
+
+// Active returns the open review of a doc: one an agent is waiting for, else
+// a draft started in the app. Nil when there is none.
+func (s *ReviewService) Active(rel string) *review.Review {
+	for _, r := range s.Pending() {
+		if r.Kind == review.Doc && r.Rel == rel {
+			return r
+		}
+	}
+	return review.Draft(s.dir, rel)
+}
+
+// LastSent returns the newest review of a doc that was sent to an agent,
+// so the app can show what changed since. Nil when there is none.
+func (s *ReviewService) LastSent(rel string) *review.Review {
+	all, _ := review.List(s.dir)
+	for _, r := range all {
+		if r.Kind == review.Doc && r.Rel == rel && r.Decision == review.Changes {
+			return r
+		}
+	}
+	return nil
+}
+
+// Start opens a review of a doc in the app, or returns the open one.
+func (s *ReviewService) Start(rel string) (*review.Review, error) {
+	if r := s.Active(rel); r != nil {
+		return r, nil
+	}
+	path, rel, err := docs.ResolveDoc(s.dir, rel)
+	if err != nil {
+		return nil, err
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	r := &review.Review{
+		ID:      review.NewID(),
+		Kind:    review.Doc,
+		Origin:  review.FromApp,
+		Rel:     filepath.ToSlash(rel),
+		Title:   docs.Title(rel, content),
+		Content: string(content),
+		Created: time.Now(),
+	}
+	if err := review.Save(s.dir, r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (s *ReviewService) open(id string) (*review.Review, error) {
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		return nil, err
+	}
+	if r.Decision != review.Open {
+		return nil, errors.New("this review is already closed")
+	}
+	if r.Origin == review.FromAgent && !s.isWaiting(r) {
+		return nil, errors.New("the agent is no longer waiting for this review")
+	}
+	return r, nil
+}
+
+// Update saves the comments and overall note of an open review.
+func (s *ReviewService) Update(id string, comments []review.Comment, note string) error {
+	r, err := s.open(id)
+	if err != nil {
+		return err
+	}
+	r.Comments, r.Note = comments, note
+	return review.Save(s.dir, r)
+}
+
+// Submit decides a review. An agent's review goes straight back to the
+// waiting agent. A review started in the app goes to target: an Orca agent
+// gets it at once; any other target picks it up from the inbox.
+func (s *ReviewService) Submit(id string, decision review.Decision, mode, target string) (*SubmitResult, error) {
+	r, err := s.open(id)
+	if err != nil {
+		return nil, err
+	}
+	switch decision {
+	case review.Approved, review.Changes, review.Dismissed:
+	default:
+		return nil, fmt.Errorf("unknown decision %q", decision)
+	}
+	if decision == review.Changes && len(r.Comments) == 0 && strings.TrimSpace(r.Note) == "" {
+		return nil, errors.New("add a comment or an overall note first")
+	}
+	if r.Origin == review.FromApp && decision != review.Changes {
+		return nil, errors.New("a review started here can only be sent or discarded")
+	}
+	r.Decision = decision
+	r.Decided = time.Now()
+	if mode == "default" || mode == "acceptEdits" {
+		r.Mode = mode
+	}
+	res := &SubmitResult{Review: r}
+	if r.Origin == review.FromApp {
+		r.Target = target
+		if handle, ok := strings.CutPrefix(target, review.TargetOrca); ok {
+			if err := review.OrcaDeliver(context.Background(), handle, r); err != nil {
+				r.Target = ""
+				res.Note = "Orca couldn't deliver it (" + err.Error() + "), so any agent can pick it up instead."
+			} else {
+				r.Sent = time.Now()
+				res.Note = "Delivered to the agent in Orca."
+			}
+		}
+	}
+	if err := review.Save(s.dir, r); err != nil {
+		return nil, err
+	}
+	s.signal(id)
+	return res, nil
+}
+
+// Discard deletes a draft started in the app.
+func (s *ReviewService) Discard(id string) error {
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		return err
+	}
+	if r.Origin != review.FromApp || r.Decision != review.Open {
+		return errors.New("only an unsent review started here can be discarded")
+	}
+	return review.Delete(s.dir, id)
+}
+
+// Targets lists where a review started in the app can be sent, with how it
+// arrives there.
+func (s *ReviewService) Targets() []Target {
+	out := []Target{{ID: "", Label: "Any agent", Delivery: "when an agent next checks for reviews"}}
+	for _, o := range review.OrcaAgentsCached() {
+		out = append(out, Target{
+			ID:       review.TargetOrca + o.Handle,
+			Label:    joinLabel(o.Agent, "in Orca", o.Repo, o.Title),
+			Delivery: "delivered now",
+		})
+	}
+	s.mu.Lock()
+	for id, a := range s.agents {
+		out = append(out, Target{
+			ID:       review.TargetAgent + id,
+			Label:    joinLabel(orDefault(a.info.Client, "MCP agent"), filepath.Base(a.info.Cwd), "connected"),
+			Delivery: "when the agent next checks for reviews",
+		})
+	}
+	s.mu.Unlock()
+	for _, ss := range review.RecentSessions(s.dir, 72*time.Hour) {
+		out = append(out, Target{
+			ID:       review.TargetSession + ss.ID,
+			Label:    joinLabel(orDefault(ss.Client, "Claude Code"), filepath.Base(ss.Cwd), "active "+ago(ss.LastSeen)),
+			Delivery: "with your next message in that session",
+		})
+	}
+	return out
+}
+
+// Feedback is the text the agent gets for a review, for copying.
+func (s *ReviewService) Feedback(id string) (string, error) {
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		return "", err
+	}
+	if r.Decision == review.Open {
+		r.Decision = review.Changes
+	}
+	return review.Feedback(r), nil
+}
+
+func joinLabel(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" && p != "." && p != "/" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, " · ")
+}
+
+func orDefault(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	}
+}
