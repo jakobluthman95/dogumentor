@@ -1,0 +1,252 @@
+package mcpserve
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/review"
+	"github.com/jakobluthman95/dogumentor/internal/search"
+)
+
+const maxDocBytes = 512 << 10
+
+type ReviewDocIn struct {
+	Path string `json:"path" jsonschema:"the doc, relative to the docs folder (as find_docs returns it)"`
+}
+
+type ReviewPlanIn struct {
+	Markdown         string `json:"markdown" jsonschema:"the whole plan as Markdown"`
+	Title            string `json:"title,omitempty" jsonschema:"short title; defaults to the plan's first heading"`
+	PreviousReviewID string `json:"previous_review_id,omitempty" jsonschema:"the review of the previous version, after the user requested changes"`
+}
+
+type StartedOut struct {
+	ReviewID string `json:"review_id"`
+	Status   string `json:"status"`
+	Note     string `json:"note,omitempty"`
+}
+
+type WaitIn struct {
+	ReviewID    string `json:"review_id"`
+	WaitSeconds int    `json:"wait_seconds,omitempty" jsonschema:"how long to wait for a decision, 1 to 55 seconds (default 45)"`
+}
+
+type WaitOut struct {
+	ReviewID string `json:"review_id"`
+	Status   string `json:"status" jsonschema:"waiting, approved, changes or dismissed"`
+	Feedback string `json:"feedback,omitempty" jsonschema:"the user's comments, each with the passage it refers to"`
+	Mode     string `json:"mode,omitempty" jsonschema:"for an approved plan: the permission mode the user picked (default or acceptEdits), if any"`
+	Note     string `json:"note,omitempty"`
+}
+
+type PendingOut struct {
+	Count   int    `json:"count"`
+	Reviews string `json:"reviews,omitempty" jsonschema:"the reviews' feedback; address each comment"`
+}
+
+type FindIn struct {
+	Query  string `json:"query,omitempty" jsonschema:"2-4 key terms"`
+	Ticket string `json:"ticket,omitempty" jsonschema:"ticket key such as TAP-1234"`
+	Repo   string `json:"repo,omitempty"`
+	App    string `json:"app,omitempty" jsonschema:"app or package within the repo"`
+	Status string `json:"status,omitempty"`
+	Path   string `json:"path,omitempty" jsonschema:"a folder or file in the repo that the work touches"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"max results (default 10)"`
+}
+
+type FindOut struct {
+	Results []search.Result `json:"results"`
+	Note    string          `json:"note,omitempty"`
+}
+
+type ReadIn struct {
+	Path string `json:"path" jsonschema:"the doc, relative to the docs folder"`
+}
+
+type ReadOut struct {
+	Path    string `json:"path"`
+	Title   string `json:"title"`
+	Content string `json:"content" jsonschema:"the whole file, agent index (frontmatter) included"`
+	Note    string `json:"note,omitempty"`
+}
+
+type Empty struct{}
+
+func (s *Server) register(srv *mcp.Server) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "review_doc",
+		Description: "Open a doc in the Dogumentor desktop app for the user to review. Returns a review ID at once; " +
+			"call wait_for_review to get the decision and comments.",
+	}, learn(s, s.reviewDoc))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "review_plan",
+		Description: "Show a plan in the Dogumentor desktop app for the user to approve or comment on, before you start " +
+			"the work. Returns a review ID at once; call wait_for_review to get the decision.",
+	}, learn(s, s.reviewPlan))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "wait_for_review",
+		Description: "Wait up to wait_seconds for the user's decision on a review. While the status is \"waiting\", " +
+			"call it again. Reviews can take the user many minutes.",
+	}, learn(s, s.waitForReview))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "pending_reviews",
+		Description: "Get the reviews the user sent from the Dogumentor desktop app to you (or to any agent), and mark them delivered.",
+	}, learn(s, s.pendingReviews))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "find_docs",
+		Description: "Search the user's docs folder, the same as dgm find: ranked results with why they matched, " +
+			"and each doc's summary, status, PR and caveats. Read-only.",
+	}, learn(s, s.findDocs))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "read_doc",
+		Description: "Read one doc from the docs folder. Read-only; paths outside the docs folder are refused.",
+	}, learn(s, s.readDoc))
+}
+
+// learn records which client calls, for newer clients that send it with
+// each request instead of at the handshake.
+func learn[In, Out any](s *Server, h mcp.ToolHandlerFor[In, Out]) mcp.ToolHandlerFor[In, Out] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		if ci := req.ClientInfo(); ci != nil {
+			s.setClient(ClientLabel(ci.Name, ci.Title))
+		}
+		s.startAttach()
+		return h(ctx, req, in)
+	}
+}
+
+func (s *Server) reviewDoc(ctx context.Context, _ *mcp.CallToolRequest, in ReviewDocIn) (*mcp.CallToolResult, StartedOut, error) {
+	path, rel, err := s.docPath(in.Path)
+	if err != nil {
+		return nil, StartedOut{}, err
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, StartedOut{}, err
+	}
+	return s.start(ctx, &review.Review{
+		Kind:    review.Doc,
+		Rel:     rel,
+		Title:   docs.Title(rel, content),
+		Content: string(content),
+	})
+}
+
+func (s *Server) reviewPlan(ctx context.Context, _ *mcp.CallToolRequest, in ReviewPlanIn) (*mcp.CallToolResult, StartedOut, error) {
+	if strings.TrimSpace(in.Markdown) == "" {
+		return nil, StartedOut{}, errors.New("the plan is empty")
+	}
+	r := &review.Review{
+		Kind:    review.Plan,
+		Title:   in.Title,
+		Content: in.Markdown,
+		Round:   1,
+	}
+	if r.Title == "" {
+		r.Title = review.PlanTitle(in.Markdown)
+	}
+	if in.PreviousReviewID != "" {
+		prev, err := review.Load(s.dir, in.PreviousReviewID)
+		if err != nil || prev.Kind != review.Plan {
+			return nil, StartedOut{}, fmt.Errorf("no plan review %s", in.PreviousReviewID)
+		}
+		r.Previous = prev.Content
+		r.PrevID = prev.ID
+		r.Round = max(prev.Round, 1) + 1
+	}
+	return s.start(ctx, r)
+}
+
+func (s *Server) start(ctx context.Context, r *review.Review) (*mcp.CallToolResult, StartedOut, error) {
+	if err := s.ensureConnected(ctx); err != nil {
+		return nil, StartedOut{}, err
+	}
+	info := s.info()
+	r.Agent, r.Client, r.Cwd = info.ID, info.Client, info.Cwd
+	got, err := review.Submit(s.dir, r)
+	if err != nil {
+		return nil, StartedOut{}, err
+	}
+	return nil, StartedOut{
+		ReviewID: got.ID,
+		Status:   "waiting",
+		Note:     joinNotes("The review is open in the Dogumentor app. Call wait_for_review with this review_id.", s.note()),
+	}, nil
+}
+
+func (s *Server) waitForReview(ctx context.Context, _ *mcp.CallToolRequest, in WaitIn) (*mcp.CallToolResult, WaitOut, error) {
+	secs := in.WaitSeconds
+	if secs <= 0 {
+		secs = 45
+	}
+	secs = min(secs, 55)
+	r, err := review.Wait(s.dir, in.ReviewID, time.Duration(secs)*time.Second)
+	if err != nil {
+		return nil, WaitOut{}, err
+	}
+	out := WaitOut{ReviewID: r.ID, Status: status(r.Decision), Mode: r.Mode, Note: s.note()}
+	switch r.Decision {
+	case review.Open:
+		out.Note = joinNotes("The user hasn't decided yet. Call wait_for_review again.", out.Note)
+	default:
+		out.Feedback = review.Feedback(r)
+	}
+	return nil, out, nil
+}
+
+func (s *Server) pendingReviews(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, PendingOut, error) {
+	got := review.TakeInbox(s.dir, []string{review.TargetAgent + s.agentID}, time.Now())
+	return nil, PendingOut{Count: len(got), Reviews: review.InboxText(got)}, nil
+}
+
+func (s *Server) findDocs(_ context.Context, _ *mcp.CallToolRequest, in FindIn) (*mcp.CallToolResult, FindOut, error) {
+	limit := in.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	res := search.Find(s.dir, search.Query{
+		Terms:  strings.Fields(in.Query),
+		Ticket: in.Ticket,
+		Repo:   in.Repo,
+		App:    in.App,
+		Status: in.Status,
+		Path:   in.Path,
+	}, limit)
+	return nil, FindOut{Results: res, Note: s.note()}, nil
+}
+
+func (s *Server) readDoc(_ context.Context, _ *mcp.CallToolRequest, in ReadIn) (*mcp.CallToolResult, ReadOut, error) {
+	path, rel, err := s.docPath(in.Path)
+	if err != nil {
+		return nil, ReadOut{}, err
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, ReadOut{}, err
+	}
+	if fi.Size() > maxDocBytes {
+		return nil, ReadOut{}, fmt.Errorf("%s is larger than %d KB", rel, maxDocBytes>>10)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, ReadOut{}, err
+	}
+	return nil, ReadOut{Path: rel, Title: docs.Title(rel, content), Content: string(content), Note: s.note()}, nil
+}
+
+func joinNotes(notes ...string) string {
+	var out []string
+	for _, n := range notes {
+		if n != "" {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, " ")
+}
