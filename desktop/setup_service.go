@@ -129,3 +129,37 @@ func (s *SetupService) Help(name string) (HelpPage, error) {
 	}
 	return HelpPage{Name: name, Title: title, HTML: string(html)}, nil
 }
+
+// Locations are where Dogumentor keeps things, for the settings dialog.
+type Locations struct {
+	DocsDir      string `json:"docsDir"`
+	EnvFile      string `json:"envFile"`
+	EnvFileFound bool   `json:"envFileFound"`
+	SettingsFile string `json:"settingsFile"`
+}
+
+func (s *SetupService) Locations() Locations {
+	env := setup.ConfigEnvFile()
+	_, err := os.Stat(env)
+	return Locations{
+		DocsDir:      s.dir,
+		EnvFile:      env,
+		EnvFileFound: err == nil,
+		SettingsFile: filepath.Join(setup.ConfigDir(), "settings.json"),
+	}
+}
+
+// Reveal shows one of the known locations in Finder: "docs" or "config".
+func (s *SetupService) Reveal(which string) error {
+	switch which {
+	case "docs":
+		return exec.Command("open", s.dir).Run()
+	case "config":
+		dir := setup.ConfigDir()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		return exec.Command("open", dir).Run()
+	}
+	return errors.New("unknown location")
+}

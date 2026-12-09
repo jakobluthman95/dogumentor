@@ -17,7 +17,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +35,9 @@ import { agentLabel, basename, ReviewPanel } from "@/components/review-panel";
 import { PlanView } from "@/components/plan-view";
 import { HelpView } from "@/components/help-view";
 import { SetupView } from "@/components/setup-view";
+import { CodeReviewView } from "@/components/code-review-view";
+import { SettingsDialog } from "@/components/settings-dialog";
+import { useAddRepo } from "@/components/repo-picker";
 import { onOpenHelp, type HelpTarget } from "@/lib/help";
 import {
   Decision,
@@ -46,7 +49,9 @@ import {
   Origin,
   ReviewService,
   SetupService,
+  CodeReviewService,
   CheckState,
+  type RepoStatus,
   type DiffView,
   type Doc,
   type DocFile,
@@ -78,7 +83,20 @@ export default function App() {
   const [reviewMode, setReviewMode] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [plan, setPlan] = useState<Review | null>(null);
-  const [screen, setScreen] = useState<{ kind: "help"; target: HelpTarget } | { kind: "setup" } | null>(null);
+  const [screen, setScreen] = useState<
+    | { kind: "help"; target: HelpTarget }
+    | { kind: "setup" }
+    | { kind: "code"; root: string }
+    | null
+  >(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [repos, setRepos] = useState<RepoStatus[]>([]);
+  const [suggestedRepos, setSuggestedRepos] = useState<string[]>([]);
+  const loadRepos = useCallback(() => {
+    CodeReviewService.Repos().then((r) => setRepos(r ?? []));
+    CodeReviewService.Suggested().then((r) => setSuggestedRepos(r ?? []));
+  }, []);
+  const addRepo = useAddRepo(loadRepos);
   const [setupProblems, setSetupProblems] = useState(0);
   const [pending, setPending] = useState<Review[]>([]);
   const [plans, setPlans] = useState<Review[]>([]);
@@ -123,6 +141,7 @@ export default function App() {
     loadFiles();
     loadStatuses();
     loadReviews();
+    loadRepos();
     SetupService.Checks().then((c) => setSetupProblems((c ?? []).filter((x) => x.state === CheckState.CheckProblem).length));
     const offHelp = onOpenHelp((target) => setScreen({ kind: "help", target }));
     DocsService.HighlightCSS().then((css) => {
@@ -147,8 +166,13 @@ export default function App() {
             if (r.decision === Decision.Dismissed) toast.info(`${agentLabel(r)} stopped waiting for this review`);
           }
         }
+        if (r.kind === Kind.Code) loadRepos();
         if (r.decision !== Decision.Open || r.origin !== Origin.FromAgent) return;
-        if (r.kind === Kind.Plan) {
+        if (r.kind === Kind.Code && r.repo) {
+          setPlan(null);
+          setSelected(null);
+          setScreen({ kind: "code", root: r.repo });
+        } else if (r.kind === Kind.Plan) {
           setPlan(r);
           setSelected(null);
         } else if (r.rel) {
@@ -296,17 +320,40 @@ export default function App() {
         plans={plans}
         activePlan={plan?.id ?? null}
         onSelectPlan={openPlan}
-        page={screen?.kind ?? null}
+        page={settingsOpen ? "settings" : screen?.kind === "code" ? null : (screen?.kind ?? null)}
         setupProblems={setupProblems}
-        onOpenPage={(kind) => setScreen(kind === "help" ? { kind, target: { topic: "app" } } : { kind })}
+        onOpenPage={(kind) =>
+          kind === "settings"
+            ? setSettingsOpen(true)
+            : setScreen(kind === "help" ? { kind, target: { topic: "app" } } : { kind })
+        }
+        repos={repos}
+        suggestedRepos={suggestedRepos}
+        activeRepo={screen?.kind === "code" ? screen.root : null}
+        onSelectRepo={(root) => {
+          setPlan(null);
+          setSelected(null);
+          setScreen({ kind: "code", root });
+        }}
+        onAddRepo={addRepo.start}
+        onAddSuggested={(p) => addRepo.add([p])}
       />
+      {addRepo.dialog}
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} onReposChanged={loadRepos} />
       <SidebarInset className="min-w-0">
         <header className="drag-region flex h-12 shrink-0 items-center gap-2 border-b px-3">
+          <WindowControlsSpace />
           <SidebarTrigger className="no-drag" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
           {screen ? (
             <>
-              <span className="text-sm font-medium">{screen.kind === "help" ? "Help" : "Setup"}</span>
+              <span className="text-sm font-medium">
+                {screen.kind === "help"
+                  ? "Help"
+                  : screen.kind === "setup"
+                    ? "Setup"
+                    : "Code review"}
+              </span>
               <div className="no-drag ml-auto">
                 <IconButton label="Close" onClick={() => setScreen(null)}>
                   <X />
@@ -373,6 +420,8 @@ export default function App() {
 
         {screen?.kind === "help" ? (
           <HelpView target={screen.target} onNavigate={(target) => setScreen({ kind: "help", target })} />
+        ) : screen?.kind === "code" ? (
+          <CodeReviewView key={screen.root} root={screen.root} />
         ) : screen?.kind === "setup" ? (
           <SetupView
             onChecks={(c) => setSetupProblems(c.filter((x) => x.state === CheckState.CheckProblem).length)}
@@ -574,4 +623,10 @@ function Spinner() {
       <Loader2 className="animate-spin" />
     </div>
   );
+}
+
+/** Leaves room for the macOS window controls when the sidebar, which usually sits under them, is closed. */
+function WindowControlsSpace() {
+  const { open } = useSidebar();
+  return open ? null : <div className="w-[72px] shrink-0" />;
 }

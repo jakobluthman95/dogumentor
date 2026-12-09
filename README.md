@@ -4,7 +4,7 @@ One place for the docs your coding agent writes. Your agent saves its findings, 
 
 - **Write:** agents put docs in one folder outside your repos, in a format that publishes cleanly.
 - **Find:** before new work, agents search earlier docs instead of rediscovering the same code and pitfalls.
-- **Review:** comment on a plan or doc and send it back to the agent.
+- **Review:** comment on a plan, a doc or your code changes (before or after opening a pull request) and send it back to the agent.
 - **Publish, with approval:** push a doc to Notion or share it by secret link. Every write asks first.
 
 Everything works offline. Notion and GitHub are only needed for publishing.

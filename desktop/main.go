@@ -59,6 +59,7 @@ func main() {
 			application.NewService(&ShareService{dir: dir, plans: newPlans[sharePlan]()}),
 			application.NewService(&HistoryService{dir: dir}),
 			application.NewService(reviews),
+			application.NewService(&CodeReviewService{dir: dir, reviews: reviews}),
 			application.NewService(&SetupService{dir: dir, plans: newPlans[*mcpserve.InstallPlan]()}),
 			application.NewService(&watcher{dir: dir}),
 		},

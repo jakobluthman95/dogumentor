@@ -246,3 +246,35 @@
 .dark ::highlight(dgm-changed) {
   background-color: color-mix(in oklab, var(--color-sky-500) 40%, transparent);
 }
+
+.dgm-comment-glyph {
+  cursor: pointer;
+}
+
+.dgm-comment-glyph::before {
+  content: "+";
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 4px;
+  background: #005aed;
+  color: white;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.dgm-commented {
+  background-color: color-mix(in oklab, var(--color-amber-300) 22%, transparent);
+}
+
+.dgm-commented-active {
+  background-color: color-mix(in oklab, var(--color-amber-400) 40%, transparent);
+}
+
+.dgm-zone {
+  z-index: 10;
+}

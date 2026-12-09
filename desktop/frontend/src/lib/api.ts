@@ -2,6 +2,7 @@ export {
   DocsService,
   HistoryService,
   NotionService,
+  CodeReviewService,
   ReviewService,
   SetupService,
   ShareService,
@@ -15,6 +16,11 @@ export type {
   SharePlanView,
   SubmitResult,
   ConnectPlanView,
+  Locations,
+  CodeSession,
+  FileVersions,
+  PRInfo,
+  RepoStatus,
   HelpPage,
   Target,
   Statuses,
@@ -23,6 +29,16 @@ export type {
 export type { PageStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/notion";
 export type { Comment, Review } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";
 export { Decision, Kind, Origin } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";
+export type {
+  BaseChoice,
+  FileChange,
+  PR,
+  PRFeedback,
+  ReviewSummary,
+  Rule,
+  Thread,
+  ThreadComment,
+} from "../../bindings/github.com/jakobluthman95/dogumentor/internal/codereview";
 export type { Check } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/setup";
 export { CheckState } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/setup";
 export type { ClientStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/mcpserve";

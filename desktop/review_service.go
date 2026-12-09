@@ -149,7 +149,7 @@ func (s *ReviewService) handleRequest(w http.ResponseWriter, req *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if r.Kind != review.Plan && r.Kind != review.Doc {
+	if r.Kind != review.Plan && r.Kind != review.Doc && r.Kind != review.Code {
 		http.Error(w, "unknown review kind", http.StatusBadRequest)
 		return
 	}
@@ -162,6 +162,12 @@ func (s *ReviewService) handleRequest(w http.ResponseWriter, req *http.Request) 
 	r.Origin = review.FromAgent
 	r.Decision = review.Open
 	r.Created = time.Now()
+	if r.Kind == review.Code {
+		if draft := review.DraftCode(s.dir, r.Repo); draft != nil {
+			r.Comments, r.Note = draft.Comments, draft.Note
+			_ = review.Delete(s.dir, draft.ID)
+		}
+	}
 	if r.Kind == review.Doc {
 		if draft := review.Draft(s.dir, r.Rel); draft != nil {
 			r.Comments, r.Note = draft.Comments, draft.Note
@@ -307,6 +313,17 @@ func (s *ReviewService) agentConnected(id string) bool {
 	defer s.mu.Unlock()
 	_, ok := s.agents[id]
 	return ok
+}
+
+// AgentDirs lists the folders connected MCP agents run in.
+func (s *ReviewService) AgentDirs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, a := range s.agents {
+		out = append(out, a.info.Cwd)
+	}
+	return out
 }
 
 // isWaiting reports whether an agent is still waiting for a review.

@@ -40,7 +40,11 @@ func (p *plans[T]) take(id string) (T, error) {
 	return v, nil
 }
 
-var osc8 = regexp.MustCompile("\x1b\\]8;;[^\x1b]*\x1b\\\\")
+var (
+	osc8 = regexp.MustCompile("\x1b\\]8;;[^\x1b]*\x1b\\\\")
+	sgr  = regexp.MustCompile("\x1b\\[[0-9;]*m")
+)
 
-// plain drops terminal hyperlink escapes from text written for the CLI.
-func plain(s string) string { return osc8.ReplaceAllString(s, "") }
+// plain drops terminal hyperlink and color escapes from text written for
+// the CLI.
+func plain(s string) string { return sgr.ReplaceAllString(osc8.ReplaceAllString(s, ""), "") }
