@@ -3,6 +3,7 @@ package share
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jakobluthman95/dogumentor/internal/github"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -13,8 +14,8 @@ import (
 // CheckAccess reports whether dgm share can work with the current settings.
 // GitHub is optional: without a token or the gh CLI it is not set up.
 func CheckAccess() (term.Access, string) {
-	if githubToken() != "" {
-		out, err := githubAPI(http.MethodGet, "user", nil)
+	if github.Token() != "" {
+		out, err := github.REST(http.MethodGet, "user", nil)
 		if err != nil {
 			return term.AccessBroken, "GITHUB_TOKEN: " + err.Error()
 		}

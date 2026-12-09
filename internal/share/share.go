@@ -6,7 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
+	"github.com/jakobluthman95/dogumentor/internal/github"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -110,7 +110,7 @@ func shareStatusCmd(dir string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(term.DimStyle.Render("Using " + githubBackendName()))
+	fmt.Println(term.DimStyle.Render("Using " + github.BackendName()))
 	if len(state) == 0 {
 		fmt.Println("No shared docs yet (dgm share <file.md>).")
 		return nil
@@ -321,13 +321,13 @@ func createGist(file, title string, content []byte) (shareEntry, error) {
 			Login string `json:"login"`
 		} `json:"owner"`
 	}
-	if githubToken() != "" {
+	if github.Token() != "" {
 		body, _ := json.Marshal(map[string]any{
 			"description": title,
 			"public":      false,
 			"files":       map[string]any{file: map[string]string{"content": string(content)}},
 		})
-		out, err := githubAPI(http.MethodPost, "gists", body)
+		out, err := github.REST(http.MethodPost, "gists", body)
 		if err != nil {
 			return shareEntry{}, err
 		}
@@ -359,9 +359,9 @@ func createGist(file, title string, content []byte) (shareEntry, error) {
 }
 
 func setGistDescription(id, title string) error {
-	if githubToken() != "" {
+	if github.Token() != "" {
 		body, _ := json.Marshal(map[string]string{"description": title})
-		_, err := githubAPI(http.MethodPatch, "gists/"+id, body)
+		_, err := github.REST(http.MethodPatch, "gists/"+id, body)
 		return err
 	}
 	_, err := gitx.GH(nil, "gist", "edit", id, "--desc", title)
@@ -370,8 +370,8 @@ func setGistDescription(id, title string) error {
 
 // deleteGist deletes a gist. A gist that is already gone is not an error.
 func deleteGist(id string) (alreadyGone bool, err error) {
-	if githubToken() != "" {
-		_, err = githubAPI(http.MethodDelete, "gists/"+id, nil)
+	if github.Token() != "" {
+		_, err = github.REST(http.MethodDelete, "gists/"+id, nil)
 	} else {
 		_, err = gitx.GH(nil, "gist", "delete", id, "--yes")
 	}
@@ -556,53 +556,8 @@ func Status(dir string) (map[string]Entry, error) {
 // environment by the helper, so it never appears on a command line.
 func gitCredentials() []string {
 	helper := "!gh auth git-credential"
-	if githubToken() != "" {
+	if github.Token() != "" {
 		helper = `!f() { test "$1" = get && echo username=x-access-token && echo "password=$GITHUB_TOKEN"; }; f`
 	}
 	return []string{"-c", "credential.helper=", "-c", "credential.helper=" + helper}
-}
-
-var httpClient = &http.Client{Timeout: 60 * time.Second}
-
-func githubToken() string { return os.Getenv("GITHUB_TOKEN") }
-
-func githubBackendName() string {
-	if githubToken() != "" {
-		return "GitHub API (GITHUB_TOKEN)"
-	}
-	return "gh CLI (gh auth login)"
-}
-
-func githubAPI(method, path string, body []byte) ([]byte, error) {
-	var r io.Reader
-	if body != nil {
-		r = bytes.NewReader(body)
-	}
-	req, err := http.NewRequest(method, "https://api.github.com/"+path, r)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+githubToken())
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("github %s %s: %w", method, path, err)
-	}
-	defer res.Body.Close()
-	out, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode >= 300 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal(out, &e)
-		return nil, fmt.Errorf("github %s %s: %s (HTTP %d)", method, path, e.Message, res.StatusCode)
-	}
-	return out, nil
 }
