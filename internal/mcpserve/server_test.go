@@ -74,7 +74,7 @@ func TestToolsAreListedWithInstructions(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
 	}
-	want := "review_doc review_plan wait_for_review pending_reviews find_docs read_doc"
+	want := "review_doc review_plan review_code wait_for_review pending_reviews find_docs read_doc"
 	for _, n := range strings.Fields(want) {
 		if !strings.Contains(" "+strings.Join(names, " ")+" ", " "+n+" ") {
 			t.Errorf("tool %s missing from %v", n, names)

@@ -23,6 +23,7 @@ type Kind string
 const (
 	Plan Kind = "plan"
 	Doc  Kind = "doc"
+	Code Kind = "code"
 )
 
 type Decision string
@@ -52,6 +53,18 @@ type Comment struct {
 	Quote   string `json:"quote"`
 	Section string `json:"section"`
 	Body    string `json:"body"`
+
+	// Code review comments are anchored to lines of a file. Side is "new"
+	// (the working tree) or "old" (the base). Code holds the quoted lines.
+	File      string `json:"file,omitempty"`
+	Side      string `json:"side,omitempty"`
+	StartLine int    `json:"startLine,omitempty"`
+	EndLine   int    `json:"endLine,omitempty"`
+	Code      string `json:"code,omitempty"`
+	// Author is empty for the user's own comments, or "github:<login>" for
+	// comments pulled in from a pull request, with URL linking to them.
+	Author string `json:"author,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 type Review struct {
@@ -76,6 +89,15 @@ type Review struct {
 	Created  time.Time `json:"created"`
 	Decided  time.Time `json:"decided,omitzero"`
 	Sent     time.Time `json:"sent,omitzero"`
+
+	// Code reviews: the repo, the base it was compared with, the commit, the
+	// open PR if any, and the new side of each changed file as it was shown,
+	// so the next round can show what changed since.
+	Repo  string            `json:"repo,omitempty"`
+	Base  string            `json:"base,omitempty"`
+	Head  string            `json:"head,omitempty"`
+	PR    int               `json:"pr,omitempty"`
+	Files map[string]string `json:"files,omitempty"`
 }
 
 func Dir(docsDir string) string { return filepath.Join(docsDir, history.DataDir, "reviews") }
@@ -259,8 +281,14 @@ func Draft(docsDir, rel string) *Review {
 func Feedback(r *Review) string {
 	var b strings.Builder
 	subject := "the plan"
-	if r.Kind == Doc {
+	switch r.Kind {
+	case Doc:
 		subject = "the doc " + r.Rel + " (in the Dogumentor docs folder)"
+	case Code:
+		subject = "the code changes in " + r.Repo
+		if r.Base != "" {
+			subject += " (compared with " + r.Base + ")"
+		}
 	}
 	switch r.Decision {
 	case Approved:
@@ -273,6 +301,10 @@ func Feedback(r *Review) string {
 	if len(r.Comments) > 0 {
 		b.WriteString("\n## Comments\n")
 		for i, c := range r.Comments {
+			if c.File != "" {
+				writeCodeComment(&b, i+1, c)
+				continue
+			}
 			fmt.Fprintf(&b, "\n### %d.", i+1)
 			if c.Section != "" {
 				fmt.Fprintf(&b, " In \"%s\"", c.Section)
@@ -288,6 +320,32 @@ func Feedback(r *Review) string {
 		b.WriteString("\n## Overall\n\n" + note + "\n")
 	}
 	return b.String()
+}
+
+func writeCodeComment(b *strings.Builder, n int, c Comment) {
+	where := c.File
+	if c.StartLine > 0 {
+		where += fmt.Sprintf(":%d", c.StartLine)
+		if c.EndLine > c.StartLine {
+			where += fmt.Sprintf("-%d", c.EndLine)
+		}
+	}
+	side := "new"
+	if c.Side == "old" {
+		side = "old, before the change"
+	}
+	fmt.Fprintf(b, "\n### %d. `%s` (%s)", n, where, side)
+	if login, ok := strings.CutPrefix(c.Author, "github:"); ok {
+		fmt.Fprintf(b, ", from @%s on the pull request", login)
+	}
+	b.WriteString("\n\n")
+	if code := strings.TrimRight(c.Code, "\n"); code != "" {
+		b.WriteString("```\n" + code + "\n```\n\n")
+	}
+	b.WriteString(strings.TrimSpace(c.Body) + "\n")
+	if c.URL != "" {
+		b.WriteString("(" + c.URL + ")\n")
+	}
 }
 
 func writeAtomic(path string, data []byte) error {
