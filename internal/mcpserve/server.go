@@ -26,6 +26,7 @@ const instructions = `Dogumentor keeps the user's Markdown docs (one docs folder
 - At the start of a task, call pending_reviews: the user may have sent you review comments from the app.
 - Before starting work on a plan that isn't trivial, call review_plan with the plan's Markdown, then call wait_for_review with the review ID until its status is no longer "waiting". On "changes", revise the plan to address every comment and call review_plan again with previous_review_id. On "approved", go ahead. On "dismissed", ask the user how to continue. (In Claude Code sessions where Dogumentor's plan hook is set up, plans already open in the app when plan mode ends; don't also call review_plan.)
 - When the user asks for a review of a doc, call review_doc, then wait_for_review the same way.
+- When the user asks to review your code changes (or before you open a pull request, if they want that), call review_code, then wait_for_review. On "changes", fix every comment, then call review_code again for the next round.
 - Before working on a ticket or change, find earlier docs with find_docs and read the relevant ones with read_doc.
 - Tool results may say that reviews are waiting; call pending_reviews then.`
 

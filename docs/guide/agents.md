@@ -30,6 +30,7 @@ dgm skill print     # print it, e.g. to paste into AGENTS.md
 `dgm mcp` is a local MCP server that the agent starts by itself. It gives the agent these tools:
 
 - `review_doc`, `review_plan`, `wait_for_review`: open a doc or a plan in the desktop app and wait for your decision.
+- `review_code`: open the agent's code changes (compared with the base branch, like a pull request) for you to review line by line.
 - `pending_reviews`: pick up reviews you sent from the app.
 - `find_docs`, `read_doc`: search and read the docs folder (read-only).
 
@@ -51,6 +52,7 @@ Every feature works with any agent; the agent-specific parts make it stronger, n
 | Feature | Any MCP agent | Any agent with a shell | Claude Code + Dogumentor hooks | Agent in an Orca terminal |
 |---|---|---|---|---|
 | Review a doc on request | `review_doc` | `dgm review <doc>` | same | same |
+| Code review | `review_code` | `dgm review code` | same | same |
 | Plan review | `review_plan` (the agent follows instructions) | `dgm review plan <file>` | enforced: every finished plan opens in Dogumentor | same as its agent |
 | Reviews you start in the app | fetched with `pending_reviews` | fetched with `dgm review inbox` | delivered with your next message | delivered at once |
 | Doc search | `find_docs`, `read_doc` | `dgm find` | same | same |

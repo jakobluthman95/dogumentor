@@ -180,7 +180,7 @@ export function SetupView({ onChecks }: { onChecks?: (checks: Check[]) => void }
               {(plan?.kind === "manual" || plan?.kind === "up-to-date") && plan?.note}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {plan?.kind === "file" && <Pre text={plan.diff} />}
+          {plan?.kind === "file" && <Pre text={plan.diff} diff />}
           {plan?.kind === "command" && <Pre text={(plan.command ?? []).join(" ")} />}
           {plan?.kind === "manual" && <Pre text={plan.snippet} />}
           <AlertDialogFooter>
@@ -220,12 +220,26 @@ export function SetupView({ onChecks }: { onChecks?: (checks: Check[]) => void }
   );
 }
 
-function Pre({ text }: { text: string }) {
+function Pre({ text, diff = false }: { text: string; diff?: boolean }) {
   return (
     <pre className="bg-muted max-h-80 overflow-auto rounded-md p-3 font-mono text-xs leading-relaxed whitespace-pre">
-      {text}
+      {diff
+        ? text.split("\n").map((line, i) => (
+            <div key={i} className={diffLineClass(line)}>
+              {line || " "}
+            </div>
+          ))
+        : text}
     </pre>
   );
+}
+
+function diffLineClass(line: string): string {
+  if (/^(diff --git|index |--- |\+\+\+ )/.test(line)) return "text-muted-foreground";
+  if (line.startsWith("@@")) return "text-sky-600 dark:text-sky-400";
+  if (line.startsWith("+")) return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+  if (line.startsWith("-")) return "bg-rose-500/10 text-rose-700 dark:text-rose-400";
+  return "";
 }
 
 function CheckIcon({ state }: { state: CheckState }) {

@@ -27,6 +27,11 @@ type ReviewPlanIn struct {
 	PreviousReviewID string `json:"previous_review_id,omitempty" jsonschema:"the review of the previous version, after the user requested changes"`
 }
 
+type ReviewCodeIn struct {
+	Repo string `json:"repo,omitempty" jsonschema:"a folder inside the git repo to review; defaults to the folder the agent runs in"`
+	Base string `json:"base,omitempty" jsonschema:"the branch to compare with, such as main or auth/staging; detected when empty (the open PR's base, a remembered base or a rule)"`
+}
+
 type StartedOut struct {
 	ReviewID string `json:"review_id"`
 	Status   string `json:"status"`
@@ -96,6 +101,12 @@ func (s *Server) register(srv *mcp.Server) {
 			"call it again. Reviews can take the user many minutes.",
 	}, learn(s, s.waitForReview))
 	mcp.AddTool(srv, &mcp.Tool{
+		Name: "review_code",
+		Description: "Open your code changes (the working tree compared with the base branch, like a pull request) in the " +
+			"Dogumentor app for the user to review line by line. Returns a review ID at once; call wait_for_review " +
+			"for the decision and the comments, each with file, lines and the code it refers to.",
+	}, learn(s, s.reviewCode))
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pending_reviews",
 		Description: "Get the reviews the user sent from the Dogumentor desktop app to you (or to any agent), and mark them delivered.",
 	}, learn(s, s.pendingReviews))
@@ -161,6 +172,19 @@ func (s *Server) reviewPlan(ctx context.Context, _ *mcp.CallToolRequest, in Revi
 		r.PrevID = prev.ID
 		r.Round = max(prev.Round, 1) + 1
 	}
+	return s.start(ctx, r)
+}
+
+func (s *Server) reviewCode(ctx context.Context, _ *mcp.CallToolRequest, in ReviewCodeIn) (*mcp.CallToolResult, StartedOut, error) {
+	repo := in.Repo
+	if repo == "" {
+		repo = s.cwd
+	}
+	r, err := review.NewCodeReview(repo, in.Base)
+	if err != nil {
+		return nil, StartedOut{}, err
+	}
+	review.LinkRound(s.dir, r)
 	return s.start(ctx, r)
 }
 

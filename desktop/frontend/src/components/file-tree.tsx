@@ -11,7 +11,10 @@ import {
   Link2,
   ListChecks,
   MessageSquare,
+  Plus,
+  Settings,
   Wrench,
+  FolderGit2,
 } from "lucide-react";
 import {
   Sidebar,
@@ -19,6 +22,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupAction,
   SidebarGroupLabel,
   SidebarHeader,
   SidebarInput,
@@ -30,7 +34,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Decision, type DocFile, type Review, type Statuses } from "@/lib/api";
+import { Decision, type DocFile, type RepoStatus, type Review, type Statuses } from "@/lib/api";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { relativeTime } from "@/lib/format";
 
@@ -43,9 +47,15 @@ type Props = {
   plans: Review[];
   activePlan: string | null;
   onSelectPlan: (id: string) => void;
-  page: "help" | "setup" | null;
+  page: "help" | "setup" | "settings" | null;
   setupProblems: number;
-  onOpenPage: (page: "help" | "setup") => void;
+  onOpenPage: (page: "help" | "setup" | "settings") => void;
+  repos: RepoStatus[];
+  suggestedRepos: string[];
+  activeRepo: string | null;
+  onSelectRepo: (path: string) => void;
+  onAddRepo: () => void;
+  onAddSuggested: (path: string) => void;
 };
 
 export function FileTree({
@@ -60,6 +70,12 @@ export function FileTree({
   page,
   setupProblems,
   onOpenPage,
+  repos,
+  suggestedRepos,
+  activeRepo,
+  onSelectRepo,
+  onAddRepo,
+  onAddSuggested,
 }: Props) {
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => {
@@ -112,6 +128,65 @@ export function FileTree({
           </SidebarGroup>
         )}
         <SidebarGroup>
+          <SidebarGroupLabel>Code</SidebarGroupLabel>
+          <SidebarGroupAction title="Add repo" onClick={onAddRepo}>
+            <Plus />
+            <span className="sr-only">Add repo</span>
+          </SidebarGroupAction>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {repos.map((r) => (
+                <SidebarMenuItem key={r.path}>
+                  <SidebarMenuButton
+                    isActive={activeRepo === r.path}
+                    onClick={() => onSelectRepo(r.path)}
+                    title={`${r.path}${r.branch ? `\n${r.branch} → ${r.base}` : ""}`}
+                    className={r.error ? "opacity-50" : ""}
+                  >
+                    <FolderGit2 />
+                    <span className="truncate">{r.name}</span>
+                    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-1.5 text-xs">
+                      {r.error ? r.error : r.changed > 0 ? r.changed : null}
+                      {r.waiting && <WaitingDot />}
+                    </span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+              {repos.length === 0 && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton onClick={onAddRepo} className="text-muted-foreground">
+                    <Plus />
+                    <span>Add a repo to review code</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+              {suggestedRepos.length > 0 && (
+                <Collapsible className="group/sugg">
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton className="text-muted-foreground text-xs">
+                      <ChevronRight className="transition-transform group-data-[state=open]/sugg:rotate-90" />
+                      <span>Suggested ({suggestedRepos.length})</span>
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub className="mr-0 pr-0">
+                      {suggestedRepos.map((p) => (
+                        <SidebarMenuItem key={p}>
+                          <SidebarMenuButton onClick={() => onAddSuggested(p)} title={`Add ${p}`}>
+                            <Plus />
+                            <span className="truncate">{p.split("/").pop()}</span>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </Collapsible>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>Docs</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {tree.map((node) => (
@@ -137,6 +212,12 @@ export function FileTree({
               {setupProblems > 0 && (
                 <span className="bg-destructive ml-auto size-2 rounded-full" title={`${setupProblems} problems`} />
               )}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton isActive={page === "settings"} onClick={() => onOpenPage("settings")}>
+              <Settings />
+              <span>Settings</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>

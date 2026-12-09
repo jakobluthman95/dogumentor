@@ -40,3 +40,10 @@ func TestChecksRunWithoutTheCLIStartup(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainDropsTerminalEscapes(t *testing.T) {
+	in := "\x1b[1mdiff --git a/x b/x\x1b[m\n\x1b[32m+\x1b[m\x1b[32m{\x1b[m\n\x1b]8;;https://x\x1b\\link\x1b]8;;\x1b\\"
+	if got := plain(in); got != "diff --git a/x b/x\n+{\nlink" {
+		t.Fatalf("plain = %q", got)
+	}
+}

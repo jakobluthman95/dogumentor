@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
 
@@ -19,6 +20,9 @@ const usage = `Usage:
                                  prints the feedback
   dgm review plan <file|->       open a plan (Markdown) for review and wait; prints
                                  the decision and feedback
+  dgm review code [--repo <dir>] [--base <ref>]
+                                 open the changes in a repo (against its base branch)
+                                 for code review and wait; prints the feedback
   dgm review inbox               print reviews sent from the app and mark them delivered
   dgm review show <id>           print one review's feedback (read-only)
   dgm review status              show whether the app runs and how many reviews wait
@@ -48,6 +52,8 @@ func Run(dir string, args []string) error {
 			return errors.New("usage: dgm review show <id>")
 		}
 		return showCmd(dir, args[1])
+	case "code":
+		return codeCmd(dir, args[1:])
 	case "plan":
 		if len(args) != 2 {
 			return errors.New("usage: dgm review plan <file|->")
@@ -344,4 +350,41 @@ func PlanTitle(plan string) string {
 		}
 	}
 	return "Plan"
+}
+
+// LinkRound makes a code review the next round of the repo's last review
+// when that one asked for changes.
+func LinkRound(dir string, r *Review) {
+	if prev := LastCode(dir, r.Repo); prev != nil && prev.Decision == Changes {
+		r.PrevID = prev.ID
+		r.Round = max(prev.Round, 1) + 1
+	} else {
+		r.Round = 1
+	}
+}
+
+func codeCmd(dir string, args []string) error {
+	fs := flag.NewFlagSet("review code", flag.ContinueOnError)
+	repo := fs.String("repo", ".", "the repo to review")
+	base := fs.String("base", "", "the branch to compare with (detected when empty)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	r, err := NewCodeReview(*repo, *base)
+	if err != nil {
+		return err
+	}
+	if *base != "" {
+		_ = codereview.RememberBase(r.Repo, codereview.Branch(r.Repo), *base)
+	}
+	r.Session = os.Getenv("CLAUDE_CODE_SESSION_ID")
+	r.Client = shellClient()
+	LinkRound(dir, r)
+	fmt.Fprintf(os.Stderr, "Waiting for the user's code review of %s (against %s) in the Dogumentor app…\n", r.Title, r.Base)
+	out, err := Request(dir, r)
+	if err != nil {
+		return err
+	}
+	fmt.Print(Feedback(out))
+	return nil
 }

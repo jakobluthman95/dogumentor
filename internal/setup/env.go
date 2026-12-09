@@ -27,6 +27,15 @@ func ConfigEnvFile() string {
 	return filepath.Join(base, "dogumentor", ".env")
 }
 
+// ConfigDir is Dogumentor's settings folder, by default ~/.config/dogumentor.
+func ConfigDir() string {
+	base := configBase()
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "dogumentor")
+}
+
 // configBase is $XDG_CONFIG_HOME, by default ~/.config.
 func configBase() string {
 	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
