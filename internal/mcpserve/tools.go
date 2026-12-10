@@ -235,11 +235,24 @@ func (s *Server) waitForReview(ctx context.Context, _ *mcp.CallToolRequest, in W
 		out.Note = joinNotes("The user hasn't decided yet. Call wait_for_review again.", out.Note)
 	default:
 		out.Feedback = review.Feedback(r)
-		if r.Kind == review.Plan && r.Decision == review.Changes {
-			out.Note = joinNotes("Revise the plan, then call review_plan with previous_review_id: \""+r.ID+"\" so the user sees what changed.", out.Note)
+		if r.Decision == review.Changes {
+			out.Note = joinNotes(acknowledge+" "+nextRound(r), out.Note)
 		}
 	}
 	return withImages(s.dir, out, r), out, nil
+}
+
+const acknowledge = "Before you change anything, tell the user in a sentence or two that you got their comments and what you'll change."
+
+func nextRound(r *review.Review) string {
+	switch r.Kind {
+	case review.Plan:
+		return "Then revise the plan and call review_plan with previous_review_id: \"" + r.ID + "\" so the user sees what changed."
+	case review.Code:
+		return "Then fix each comment and call review_code again so the user sees what changed."
+	default:
+		return "Then address each comment."
+	}
 }
 
 func (s *Server) pendingReviews(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, PendingOut, error) {

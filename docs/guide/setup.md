@@ -73,7 +73,7 @@ It's read-only. It checks the settings file, the docs folder, Notion and GitHub 
 
 ## Updating
 
-Download the app again if you use it: when it carries a newer `dgm`, **Setup** offers to update it. On the command line, run the install command again (or `go install …@latest`, or `git pull && make install`). Then update each agent:
+The app looks for a new release every 10 minutes (from v0.7.1). When there is one, **Update to v…** appears at the top of the window: it downloads the release, checks its checksum, replaces the app, updates the `dgm` the app installed in `~/.local/bin`, and restarts. **Settings → Updates** checks right away and links to the release notes. A `dgm` you installed another way is left alone. On the command line, run the install command again (or `go install …@latest`, or `git pull && make install`). Then update each agent:
 
 ```sh
 dgm connect <agent>

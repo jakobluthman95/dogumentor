@@ -6,6 +6,7 @@ export {
   ReviewService,
   SetupService,
   ShareService,
+  UpdateService,
 } from "../../bindings/github.com/jakobluthman95/dogumentor/desktop";
 export type {
   DiffView,
@@ -28,6 +29,7 @@ export type {
   Target,
   Statuses,
   Version,
+  UpdateState,
 } from "../../bindings/github.com/jakobluthman95/dogumentor/desktop";
 export type { PageStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/notion";
 export type { Attachment, Comment, Review } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";

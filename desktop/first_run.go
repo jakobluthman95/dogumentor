@@ -128,22 +128,26 @@ func (s *SetupService) InstallCLI() (string, error) {
 	if p, err := dgmCLI(); err == nil && p != dst {
 		return "", fmt.Errorf("dgm is already installed at %s; Dogumentor uses that one", term.Tildify(p))
 	}
-	b, err := os.ReadFile(src)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return "", err
-	}
-	tmp := dst + ".new"
-	if err := os.WriteFile(tmp, b, 0o755); err != nil {
-		return "", err
-	}
-	_ = exec.Command("xattr", "-d", "com.apple.quarantine", tmp).Run()
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := copyCLI(src, dst); err != nil {
 		return "", err
 	}
 	return "Installed dgm " + cliVersion(dst) + " in " + term.Tildify(dst) + ".", nil
+}
+
+func copyCLI(src, dst string) error {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	tmp := dst + ".new"
+	if err := os.WriteFile(tmp, b, 0o755); err != nil {
+		return err
+	}
+	_ = exec.Command("xattr", "-d", "com.apple.quarantine", tmp).Run()
+	return os.Rename(tmp, dst)
 }
 
 // PathPlan is the line that puts ~/.local/bin on PATH for new terminals.

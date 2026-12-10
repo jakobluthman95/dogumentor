@@ -50,6 +50,7 @@ import { HelpView } from "@/components/help-view";
 import { SetupView } from "@/components/setup-view";
 import { CodeReviewView } from "@/components/code-review-view";
 import { SettingsDialog } from "@/components/settings-dialog";
+import { UpdateButton } from "@/components/update-button";
 import { FirstRun } from "@/components/first-run";
 import type { Section } from "@/components/activity-rail";
 import { useAddRepo } from "@/components/repo-picker";
@@ -155,7 +156,7 @@ export default function App() {
   }, []);
   const loadReviews = useCallback(() => {
     ReviewService.Pending().then((p) => setPending((p ?? []).filter((r): r is Review => !!r)));
-    ReviewService.Plans().then((p) => setPlans((p ?? []).filter((r): r is Review => !!r)));
+    ReviewService.Recent().then((p) => setPlans((p ?? []).filter((r): r is Review => !!r)));
   }, []);
   const openPlan = useCallback((id: string) => {
     ReviewService.Get(id)
@@ -376,7 +377,7 @@ export default function App() {
         selected={selected}
         onSelect={setSelected}
         pending={pending}
-        plans={plans}
+        recent={plans}
         activePlan={plan?.id ?? null}
         onSelectPlan={openPlan}
         page={settingsOpen ? "settings" : screen?.kind === "code" ? null : (screen?.kind ?? null)}
@@ -424,7 +425,7 @@ export default function App() {
         />
       )}
       <SidebarInset className="min-w-0">
-        <header className="drag-region @container/header flex h-12 shrink-0 items-center gap-2 border-b px-3">
+        <header className="drag-region @container/header relative flex h-12 shrink-0 items-center gap-2 border-b px-3">
           <WindowControlsSpace />
           <SidebarTrigger className="no-drag" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
@@ -533,8 +534,9 @@ export default function App() {
               </div>
             </>
           ) : (
-            <span className="text-muted-foreground text-sm">Dogumentor</span>
+            <span className="text-muted-foreground mr-auto text-sm">Dogumentor</span>
           )}
+          <UpdateButton />
         </header>
 
         {screen?.kind === "help" ? (

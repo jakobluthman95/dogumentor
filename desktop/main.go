@@ -23,6 +23,7 @@ func init() {
 	application.RegisterEvent[string](EventTreeChanged)
 	application.RegisterEvent[string](EventStatusChanged)
 	application.RegisterEvent[string](EventReviewChanged)
+	application.RegisterEvent[string](EventUpdateChanged)
 }
 
 func main() {
@@ -62,6 +63,7 @@ func main() {
 			application.NewService(&CodeReviewService{dir: dir, reviews: reviews}),
 			application.NewService(&SetupService{dir: dir, plans: newPlans[*connect.Plan]()}),
 			application.NewService(&watcher{dir: dir}),
+			application.NewService(newUpdateService()),
 		},
 		Assets: application.AssetOptions{Handler: mux},
 		Mac: application.MacOptions{
