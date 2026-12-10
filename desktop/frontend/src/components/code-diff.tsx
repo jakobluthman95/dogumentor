@@ -4,13 +4,14 @@ import { DiffEditor, loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { useTheme } from "next-themes";
+import { editorTheme } from "@/lib/monaco-theme";
 import { ExternalLink, Trash2 } from "lucide-react";
 import { Browser } from "@wailsio/runtime";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
+import { CommentEditor, ImageThumb } from "@/components/comment-editor";
 import { Checkbox } from "@/components/ui/checkbox";
-import type { Comment, Thread } from "@/lib/api";
+import type { Attachment, Comment, Thread } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import "@/lib/code-lang";
@@ -21,7 +22,14 @@ loader.config({ monaco });
 type Side = "old" | "new";
 type Editor = monaco.editor.ICodeEditor;
 
-export type NewCodeComment = { side: Side; startLine: number; endLine: number; code: string; body: string };
+export type NewCodeComment = {
+  side: Side;
+  startLine: number;
+  endLine: number;
+  code: string;
+  body: string;
+  attachments: Attachment[];
+};
 
 type Item =
   | { key: string; kind: "comment"; side: Side; line: number; comment: Comment }
@@ -45,7 +53,12 @@ type Props = {
   onRemove: (id: string) => void;
   onSelect: (id: string) => void;
   onToggleThread: (t: Thread, include: boolean) => void;
+  reviewId?: string;
+  resolveReview?: () => Promise<string | null>;
+  onHeight?: (h: number) => void;
 };
+
+const maxDiffHeight = 900;
 
 export function CodeDiff(props: Props) {
   const { resolvedTheme } = useTheme();
@@ -55,6 +68,7 @@ export function CodeDiff(props: Props) {
   const diffRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const [diffVersion, setDiffVersion] = useState(0);
   const [height, setHeight] = useState(200);
+  const capped = height >= maxDiffHeight;
   const wrapRef = useRef<HTMLDivElement>(null);
   const zoneIds = useRef<{ editor: Editor; id: string; key: string; dom: HTMLElement; line: number }[]>([]);
   const heights = useRef(new Map<string, number>());
@@ -109,7 +123,11 @@ export function CodeDiff(props: Props) {
         setDraft({ side, startLine, endLine });
       });
     }
-    const fit = () => setHeight(Math.max(old.getContentHeight(), now.getContentHeight()) + 14);
+    const fit = () => {
+      const h = Math.min(maxDiffHeight, Math.max(old.getContentHeight(), now.getContentHeight()) + 14);
+      setHeight(h);
+      propsRef.current.onHeight?.(h);
+    };
     old.onDidContentSizeChange(fit);
     now.onDidContentSizeChange(fit);
     fit();
@@ -233,6 +251,7 @@ export function CodeDiff(props: Props) {
         {item.kind === "comment" && (
           <CommentZone
             comment={item.comment}
+            reviewId={props.reviewId}
             active={item.comment.id === props.activeId}
             editable={props.editable}
             onSelect={() => props.onSelect(item.comment.id)}
@@ -245,14 +264,17 @@ export function CodeDiff(props: Props) {
         {item.kind === "draft" && draft && (
           <DraftZone
             lines={draft.startLine === draft.endLine ? `line ${draft.endLine}` : `lines ${draft.startLine}–${draft.endLine}`}
+            reviewId={props.reviewId}
+            resolveReview={props.resolveReview}
             onCancel={() => setDraft(null)}
-            onSave={(body) => {
+            onSave={(body, attachments) => {
               props.onAdd({
                 side: draft.side,
                 startLine: draft.startLine,
                 endLine: draft.endLine,
                 code: codeFor(draft.side, draft.startLine, draft.endLine),
                 body,
+                attachments,
               });
               setDraft(null);
             }}
@@ -277,7 +299,7 @@ export function CodeDiff(props: Props) {
         original={props.original}
         modified={props.modified}
         language={props.language}
-        theme={resolvedTheme === "dark" ? "vs-dark" : "light"}
+        theme={editorTheme(resolvedTheme)}
         onMount={onMount}
         options={{
           readOnly: true,
@@ -295,7 +317,7 @@ export function CodeDiff(props: Props) {
           ...(props.autoHeight
             ? {
                 scrollbar: {
-                  vertical: "hidden" as const,
+                  vertical: capped ? ("auto" as const) : ("hidden" as const),
                   horizontal: "auto" as const,
                   horizontalScrollbarSize: 10,
                   handleMouseWheel: true,
@@ -331,12 +353,14 @@ function Measure({ children, onHeight }: { children: React.ReactNode; onHeight: 
 
 function CommentZone({
   comment,
+  reviewId,
   active,
   editable,
   onSelect,
   onRemove,
 }: {
   comment: Comment;
+  reviewId?: string;
   active: boolean;
   editable: boolean;
   onSelect: () => void;
@@ -346,8 +370,8 @@ function CommentZone({
   return (
     <div
       className={cn(
-        "bg-background max-w-3xl rounded-md border p-2.5 text-sm shadow-sm",
-        active ? "border-amber-400 dark:border-amber-500/70" : "",
+        "bg-background max-w-3xl min-w-0 rounded-md border p-2.5 text-sm shadow-sm",
+        active ? "border-highlight" : "",
       )}
       onClick={onSelect}
     >
@@ -360,14 +384,21 @@ function CommentZone({
           </Button>
         )}
       </div>
-      <p className="whitespace-pre-wrap">{comment.body}</p>
+      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.body}</p>
+      {reviewId && (comment.attachments ?? []).length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {(comment.attachments ?? []).map((a) => (
+            <ImageThumb key={a.file} reviewId={reviewId} image={a} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 function ThreadZone({ thread, editable, onInclude }: { thread: Thread; editable: boolean; onInclude: () => void }) {
   return (
-    <div className={cn("bg-background max-w-3xl rounded-md border border-dashed p-2.5 text-sm", thread.resolved && "opacity-70")}>
+    <div className={cn("bg-background max-w-3xl min-w-0 rounded-md border border-dashed p-2.5 text-sm", thread.resolved && "opacity-70")}>
       <div className="text-muted-foreground mb-1.5 flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium">Pull request thread</span>
         {thread.resolved && <Badge variant="secondary">Resolved</Badge>}
@@ -391,7 +422,7 @@ function ThreadZone({ thread, editable, onInclude }: { thread: Thread; editable:
                 </button>
               )}
             </span>
-            <p className="whitespace-pre-wrap">{c.body}</p>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.body}</p>
           </li>
         ))}
       </ul>
@@ -399,27 +430,42 @@ function ThreadZone({ thread, editable, onInclude }: { thread: Thread; editable:
   );
 }
 
-function DraftZone({ lines, onCancel, onSave }: { lines: string; onCancel: () => void; onSave: (body: string) => void }) {
+function DraftZone({
+  lines,
+  reviewId,
+  resolveReview,
+  onCancel,
+  onSave,
+}: {
+  lines: string;
+  reviewId?: string;
+  resolveReview?: () => Promise<string | null>;
+  onCancel: () => void;
+  onSave: (body: string, attachments: Attachment[]) => void;
+}) {
   const [body, setBody] = useState("");
+  const [images, setImages] = useState<Attachment[]>([]);
+  const save = () => body.trim() && onSave(body.trim(), images);
   return (
-    <div className="bg-background grid max-w-3xl gap-2 rounded-md border p-2.5 shadow-sm">
+    <div className="bg-background grid max-w-3xl min-w-0 gap-2 rounded-md border p-2.5 shadow-sm">
       <span className="text-muted-foreground text-xs">Comment on {lines}</span>
-      <Textarea
+      <CommentEditor
         autoFocus
-        rows={3}
+        reviewId={reviewId}
+        resolveReview={resolveReview}
         value={body}
-        placeholder="What should change?"
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onCancel();
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) onSave(body.trim());
-        }}
+        placeholder="What should change? Paste images here too."
+        onChange={setBody}
+        images={images}
+        onImages={setImages}
+        onSubmit={save}
+        onCancel={onCancel}
       />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" disabled={!body.trim()} onClick={() => onSave(body.trim())}>
+        <Button size="sm" disabled={!body.trim()} onClick={save}>
           Add comment
         </Button>
       </div>

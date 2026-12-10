@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Browser, Events } from "@wailsio/runtime";
 import { toast } from "sonner";
 import {
+  Camera,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -21,6 +22,17 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { dateTime } from "@/lib/format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { CodeDiff, type NewCodeComment } from "@/components/code-diff";
@@ -48,11 +60,11 @@ import { useReview } from "@/lib/use-review";
 import { cn } from "@/lib/utils";
 
 const statusLetter: Record<string, [string, string]> = {
-  added: ["A", "text-emerald-600 dark:text-emerald-400"],
-  untracked: ["U", "text-emerald-600 dark:text-emerald-400"],
-  modified: ["M", "text-amber-600 dark:text-amber-400"],
-  renamed: ["R", "text-sky-600 dark:text-sky-400"],
-  deleted: ["D", "text-rose-600 dark:text-rose-400"],
+  added: ["A", "text-success"],
+  untracked: ["U", "text-success"],
+  modified: ["M", "text-warning"],
+  renamed: ["R", "text-info"],
+  deleted: ["D", "text-danger"],
 };
 
 const sectionId = (path: string) => "file-" + encodeURIComponent(path);
@@ -70,8 +82,22 @@ export function CodeReviewView({ root }: { root: string }) {
   const [treeOpen, setTreeOpen] = useState(true);
   const [drawer, setDrawer] = useState(false);
   const [current, setCurrent] = useState<string | null>(null);
+  const jumping = useRef<(() => void) | null>(null);
+  useEffect(() => () => jumping.current?.(), []);
+  const [confirmSnapshot, setConfirmSnapshot] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rv = useReview(review);
+
+  async function takeSnapshot() {
+    try {
+      const info = await CodeReviewService.TakeSnapshot(root);
+      toast.success(`Saved a snapshot of ${info.files} files. The review now shows changes from here on.`);
+      setConfirmSnapshot(false);
+      load();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
 
   const load = useCallback(
     async (base = "") => {
@@ -118,7 +144,7 @@ export function CodeReviewView({ root }: { root: string }) {
         const top = entries
           .filter((e) => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        if (top) setCurrent((top.target as HTMLElement).dataset.path ?? null);
+        if (top && !jumping.current) setCurrent((top.target as HTMLElement).dataset.path ?? null);
       },
       { root: scroller, rootMargin: "0px 0px -70% 0px" },
     );
@@ -175,6 +201,7 @@ export function CodeReviewView({ root }: { root: string }) {
         endLine: c.endLine,
         code: c.code,
         body: c.body,
+        attachments: c.attachments,
         quote: c.code,
         section: `${file.path}:${lines}${c.side === "old" ? " (old)" : ""}`,
       },
@@ -220,7 +247,32 @@ export function CodeReviewView({ root }: { root: string }) {
       n.delete(path);
       return n;
     });
-    requestAnimationFrame(() => document.getElementById(sectionId(path))?.scrollIntoView({ block: "start" }));
+    setCurrent(path);
+    jumping.current?.();
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let frame = 0;
+    let stable = 0;
+    const started = performance.now();
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener("wheel", stop);
+      jumping.current = null;
+    };
+    jumping.current = stop;
+    scroller.addEventListener("wheel", stop, { passive: true });
+    const align = () => {
+      const el = document.getElementById(sectionId(path));
+      if (!el) return stop();
+      const off = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (Math.abs(off) > 1) {
+        scroller.scrollTop += off;
+        stable = 0;
+      } else stable++;
+      if (stable >= 8 || performance.now() - started > 1500) return stop();
+      frame = requestAnimationFrame(align);
+    };
+    frame = requestAnimationFrame(align);
   }
 
   function toggleCollapsed(path: string) {
@@ -307,21 +359,41 @@ export function CodeReviewView({ root }: { root: string }) {
           <TooltipContent>{treeOpen ? "Hide files" : "Show files"}</TooltipContent>
         </Tooltip>
         <span className="font-medium">{session.name}</span>
-        <span className="text-muted-foreground truncate">{session.branch || "detached"} →</span>
-        <Select value={session.base.ref} onValueChange={changeBase}>
-          <SelectTrigger size="sm" className="h-7 w-auto min-w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {candidates.map((c) => (
-              <SelectItem key={c} value={c}>
-                {c}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="text-muted-foreground text-xs">{session.base.reason}</span>
-        {pr?.pr ? (
+        {session.folder ? (
+          <>
+            <Badge variant="outline">
+              <Folder />
+              Not a git repo
+            </Badge>
+            <span className="text-muted-foreground text-xs">
+              {session.snapshot
+                ? `compared with the snapshot from ${dateTime(session.snapshot.taken)}`
+                : "no snapshot yet, so every file shows as new"}
+            </span>
+            <Button variant="outline" size="sm" className="h-7" onClick={() => setConfirmSnapshot(true)}>
+              <Camera />
+              {session.snapshot ? "New snapshot" : "Start tracking"}
+            </Button>
+          </>
+        ) : (
+          <>
+            <span className="text-muted-foreground truncate">{session.branch || "detached"} →</span>
+            <Select value={session.base.ref} onValueChange={changeBase}>
+              <SelectTrigger size="sm" className="h-7 w-auto min-w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {candidates.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-muted-foreground text-xs">{session.base.reason}</span>
+          </>
+        )}
+        {session.folder ? null : pr?.pr ? (
           <Badge variant="secondary" className="cursor-pointer" onClick={() => Browser.OpenURL(pr.pr!.url)}>
             <GitPullRequest />#{pr.pr.number}
             <ExternalLink />
@@ -337,10 +409,10 @@ export function CodeReviewView({ root }: { root: string }) {
         {review && (review.round ?? 1) > 1 && <Badge>Round {review.round}</Badge>}
         <div className="ml-auto flex items-center gap-1">
           <span className="text-muted-foreground mr-2 font-mono text-xs">
-            {files.length} files <span className="text-emerald-600 dark:text-emerald-400">+{totals[0]}</span>{" "}
-            <span className="text-rose-600 dark:text-rose-400">−{totals[1]}</span>
+            {files.length} files <span className="text-success">+{totals[0]}</span>{" "}
+            <span className="text-danger">−{totals[1]}</span>
           </span>
-          {pr?.feedback && (pr.feedback.threads?.length ?? 0) > 0 && (
+          {!session.folder && pr?.feedback && (pr.feedback.threads?.length ?? 0) > 0 && (
             <Button variant={showThreads ? "secondary" : "ghost"} size="sm" onClick={() => setShowThreads((s) => !s)}>
               <MessageSquare />
               PR comments
@@ -414,7 +486,13 @@ export function CodeReviewView({ root }: { root: string }) {
 
         <div ref={scrollRef} data-code-scroll className="min-w-0 flex-1 overflow-y-auto">
           {files.length === 0 ? (
-            <p className="text-muted-foreground p-6 text-sm">No changes against {session.base.ref}.</p>
+            <p className="text-muted-foreground p-6 text-sm">
+              {session.folder
+                ? session.snapshot
+                  ? `No changes since the snapshot from ${dateTime(session.snapshot.taken)}.`
+                  : "This folder has no files to review."
+                : `No changes against ${session.base.ref}.`}
+            </p>
           ) : (
             files.map((f) => (
               <FileSection
@@ -437,6 +515,8 @@ export function CodeReviewView({ root }: { root: string }) {
                 onRemove={removeComment}
                 onSelect={rv.setActiveId}
                 onToggleThread={(t) => includeThread(t)}
+                reviewId={review?.id}
+                resolveReview={async () => (await ensureReview())?.id ?? null}
               />
             ))
           )}
@@ -498,6 +578,22 @@ export function CodeReviewView({ root }: { root: string }) {
           )}
         </SheetContent>
       </Sheet>
+      <AlertDialog open={confirmSnapshot} onOpenChange={setConfirmSnapshot}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{session.snapshot ? "Take a new snapshot?" : "Start tracking this folder?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              Dogumentor saves a copy of the folder&apos;s files as they are now. From then on, this review shows only
+              what changes after this moment.
+              {session.snapshot && " The current changes stop showing, because they become part of the new baseline."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={takeSnapshot}>{session.snapshot ? "Take snapshot" : "Start tracking"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -600,6 +696,8 @@ function FileSection(props: {
   onRemove: (id: string) => void;
   onSelect: (id: string) => void;
   onToggleThread: (t: Thread) => void;
+  reviewId?: string;
+  resolveReview: () => Promise<string | null>;
 }) {
   const { file, session } = props;
   const ref = useRef<HTMLElement>(null);
@@ -608,19 +706,23 @@ function FileSection(props: {
   const [previous, setPrevious] = useState<string | null>(null);
   const [since, setSince] = useState(false);
 
+  const [diffHeight, setDiffHeight] = useState<number | null>(null);
+
   useEffect(() => {
     const el = ref.current;
-    if (!el || near) return;
-    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), {
+    if (!el) return;
+    const io = new IntersectionObserver((e) => setNear(e.some((x) => x.isIntersecting)), {
       root: props.scrollRoot.current,
-      rootMargin: "800px 0px",
+      rootMargin: "1200px 0px",
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [near, props.scrollRoot]);
+  }, [props.scrollRoot]);
+
+  useEffect(() => setVersions(null), [session.root, session.mergeBase, file, props.previousReview]);
 
   useEffect(() => {
-    if (!near || props.collapsed) return;
+    if (!near || props.collapsed || versions) return;
     let live = true;
     CodeReviewService.Versions(session.root, session.mergeBase, file).then((v) => live && setVersions(v));
     if (props.previousReview) {
@@ -629,7 +731,7 @@ function FileSection(props: {
     return () => {
       live = false;
     };
-  }, [near, props.collapsed, session.root, session.mergeBase, file, props.previousReview]);
+  }, [near, props.collapsed, versions, session.root, session.mergeBase, file, props.previousReview]);
 
   const [letter, color] = statusLetter[file.status] ?? ["?", ""];
   const placed = props.comments.map((c) => ({
@@ -659,8 +761,8 @@ function FileSection(props: {
         </button>
         {!file.binary && (
           <span className="shrink-0 font-mono">
-            <span className="text-emerald-600 dark:text-emerald-400">+{file.additions}</span>{" "}
-            <span className="text-rose-600 dark:text-rose-400">−{file.deletions}</span>
+            <span className="text-success">+{file.additions}</span>{" "}
+            <span className="text-danger">−{file.deletions}</span>
           </span>
         )}
         {props.commentCount > 0 && (
@@ -691,7 +793,7 @@ function FileSection(props: {
           {!near || !versions ? (
             <div
               className="text-muted-foreground flex items-center justify-center"
-              style={{ height: Math.min(600, 60 + (file.additions + file.deletions) * 19) }}
+              style={{ height: diffHeight ?? Math.min(600, 60 + (file.additions + file.deletions) * 19) }}
             >
               {near && <Loader2 className="animate-spin" />}
             </div>
@@ -715,6 +817,9 @@ function FileSection(props: {
               onRemove={props.onRemove}
               onSelect={props.onSelect}
               onToggleThread={(t, include) => include && props.onToggleThread(t)}
+              onHeight={setDiffHeight}
+              reviewId={props.reviewId}
+              resolveReview={props.resolveReview}
             />
           )}
         </>

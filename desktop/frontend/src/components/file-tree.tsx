@@ -3,7 +3,6 @@ import {
   ChevronRight,
   CircleCheck,
   CircleDot,
-  CircleHelp,
   CircleSlash,
   FileText,
   Folder,
@@ -12,8 +11,6 @@ import {
   ListChecks,
   MessageSquare,
   Plus,
-  Settings,
-  Wrench,
   FolderGit2,
 } from "lucide-react";
 import {
@@ -37,6 +34,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Decision, type DocFile, type RepoStatus, type Review, type Statuses } from "@/lib/api";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { relativeTime } from "@/lib/format";
+import { ActivityRail, type Section } from "@/components/activity-rail";
 
 type Props = {
   files: DocFile[];
@@ -56,6 +54,8 @@ type Props = {
   onSelectRepo: (path: string) => void;
   onAddRepo: () => void;
   onAddSuggested: (path: string) => void;
+  section: Section;
+  onSection: (s: Section) => void;
 };
 
 export function FileTree({
@@ -76,6 +76,8 @@ export function FileTree({
   onSelectRepo,
   onAddRepo,
   onAddSuggested,
+  section,
+  onSection,
 }: Props) {
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => {
@@ -87,22 +89,43 @@ export function FileTree({
   const shareCount = Object.keys(statuses.share ?? {}).length;
   const waitingDocs = pending.filter((r) => r.kind === "doc" && r.rel);
   const waitingIds = new Set(pending.map((r) => r.id));
-  const recentPlans = plans.slice(0, 6);
+  const recentPlans = plans.slice(0, 12);
+  const waitingPlans = plans.filter((p) => waitingIds.has(p.id)).length;
+  const waitingCode = repos.filter((r) => r.waiting).length;
+  const title = { docs: "Docs", reviews: "Reviews", code: "Code" }[section];
 
   return (
     <Sidebar collapsible="offcanvas">
-      <SidebarHeader className="drag-region pt-12">
-        <SidebarInput
-          className="no-drag"
-          placeholder="Filter docs…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+      <div className="flex h-full min-h-0">
+        <ActivityRail
+          section={section}
+          onSection={onSection}
+          badges={{ reviews: waitingDocs.length + waitingPlans, code: waitingCode }}
+          page={page}
+          setupProblems={setupProblems}
+          onOpenPage={onOpenPage}
         />
+        <div className="flex min-w-0 flex-1 flex-col">
+      <SidebarHeader className="drag-region gap-2 pt-12">
+        <span className="text-muted-foreground px-2 text-xs font-semibold tracking-wide uppercase">{title}</span>
+        {section === "docs" && (
+          <SidebarInput
+            className="no-drag"
+            placeholder="Filter docs…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        )}
       </SidebarHeader>
       <SidebarContent>
-        {(waitingDocs.length > 0 || recentPlans.length > 0) && (
+        {section === "reviews" && waitingDocs.length === 0 && recentPlans.length === 0 && (
+          <p className="text-muted-foreground px-4 py-2 text-xs">
+            Nothing to review. Plans and docs your agents send show up here, and so do reviews you start.
+          </p>
+        )}
+        {section === "reviews" && (waitingDocs.length > 0 || recentPlans.length > 0) && (
           <SidebarGroup>
-            <SidebarGroupLabel>Reviews</SidebarGroupLabel>
+            <SidebarGroupLabel>Plans and docs</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {waitingDocs.map((r) => (
@@ -127,11 +150,12 @@ export function FileTree({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
+        {section === "code" && (
         <SidebarGroup>
-          <SidebarGroupLabel>Code</SidebarGroupLabel>
-          <SidebarGroupAction title="Add repo" onClick={onAddRepo}>
+          <SidebarGroupLabel>Repos and folders</SidebarGroupLabel>
+          <SidebarGroupAction title="Add a folder or repo" onClick={onAddRepo}>
             <Plus />
-            <span className="sr-only">Add repo</span>
+            <span className="sr-only">Add a folder or repo</span>
           </SidebarGroupAction>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -140,10 +164,10 @@ export function FileTree({
                   <SidebarMenuButton
                     isActive={activeRepo === r.path}
                     onClick={() => onSelectRepo(r.path)}
-                    title={`${r.path}${r.branch ? `\n${r.branch} → ${r.base}` : ""}`}
+                    title={`${r.path}${r.folder ? "\nNot a git repo" : r.branch ? `\n${r.branch} → ${r.base}` : ""}`}
                     className={r.error ? "opacity-50" : ""}
                   >
-                    <FolderGit2 />
+                    {r.folder ? <Folder /> : <FolderGit2 />}
                     <span className="truncate">{r.name}</span>
                     <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-1.5 text-xs">
                       {r.error ? r.error : r.changed > 0 ? r.changed : null}
@@ -156,7 +180,7 @@ export function FileTree({
                 <SidebarMenuItem>
                   <SidebarMenuButton onClick={onAddRepo} className="text-muted-foreground">
                     <Plus />
-                    <span>Add a repo to review code</span>
+                    <span>Add a project to review code</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
@@ -185,8 +209,9 @@ export function FileTree({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        )}
+        {section === "docs" && (
         <SidebarGroup>
-          <SidebarGroupLabel>Docs</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {tree.map((node) => (
@@ -202,35 +227,17 @@ export function FileTree({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        )}
       </SidebarContent>
-      <SidebarFooter className="gap-1 px-2 pb-3">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton isActive={page === "setup"} onClick={() => onOpenPage("setup")}>
-              <Wrench />
-              <span>Setup</span>
-              {setupProblems > 0 && (
-                <span className="bg-destructive ml-auto size-2 rounded-full" title={`${setupProblems} problems`} />
-              )}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton isActive={page === "settings"} onClick={() => onOpenPage("settings")}>
-              <Settings />
-              <span>Settings</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton isActive={page === "help"} onClick={() => onOpenPage("help")}>
-              <CircleHelp />
-              <span>Help</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-        <p className="text-muted-foreground px-2 pt-1 text-xs">
-          {files.length} docs · {notionCount} in Notion · {shareCount} shared
-        </p>
-      </SidebarFooter>
+      {section === "docs" && (
+        <SidebarFooter className="px-2 pb-3">
+          <p className="text-muted-foreground px-2 text-xs">
+            {files.length} docs · {notionCount} in Notion · {shareCount} shared
+          </p>
+        </SidebarFooter>
+      )}
+        </div>
+      </div>
       <SidebarRail />
     </Sidebar>
   );
@@ -304,7 +311,7 @@ function StatusIcons({ rel, statuses }: { rel: string; statuses: Statuses }) {
       {shared && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Link2 className={shared.changed ? "text-amber-500" : "text-muted-foreground"} />
+            <Link2 className={shared.changed ? "text-warning" : "text-muted-foreground"} />
           </TooltipTrigger>
           <TooltipContent side="right">
             {shared.changed ? "Shared link is out of date" : "Shared by secret link"}
@@ -316,9 +323,9 @@ function StatusIcons({ rel, statuses }: { rel: string; statuses: Statuses }) {
         <Tooltip>
           <TooltipTrigger asChild>
             {notion.state === "synced" ? (
-              <CircleCheck className="text-emerald-600 dark:text-emerald-500" />
+              <CircleCheck className="text-success" />
             ) : (
-              <CircleDot className="text-amber-500" />
+              <CircleDot className="text-warning" />
             )}
           </TooltipTrigger>
           <TooltipContent side="right">
@@ -336,8 +343,8 @@ function WaitingDot() {
     <Tooltip>
       <TooltipTrigger asChild>
         <span className="relative ml-auto flex size-2 shrink-0">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-75" />
-          <span className="relative inline-flex size-2 rounded-full bg-amber-500" />
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-highlight opacity-75" />
+          <span className="relative inline-flex size-2 rounded-full bg-highlight" />
         </span>
       </TooltipTrigger>
       <TooltipContent side="right">An agent is waiting for your review</TooltipContent>
@@ -350,7 +357,7 @@ function PlanState({ plan, waiting }: { plan: Review; waiting: boolean }) {
   const when = relativeTime(plan.decided || plan.created);
   const [Icon, label, cls] =
     plan.decision === Decision.Approved
-      ? [CircleCheck, "Approved", "text-emerald-600 dark:text-emerald-500"]
+      ? [CircleCheck, "Approved", "text-success"]
       : plan.decision === Decision.Changes
         ? [MessageSquare, "Changes requested", "text-muted-foreground"]
         : [CircleSlash, "Closed", "text-muted-foreground"];

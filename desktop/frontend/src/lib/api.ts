@@ -16,6 +16,9 @@ export type {
   SharePlanView,
   SubmitResult,
   ConnectPlanView,
+  CLIState,
+  DocsFolder,
+  PathPlan,
   Locations,
   CodeSession,
   FileVersions,
@@ -27,7 +30,7 @@ export type {
   Version,
 } from "../../bindings/github.com/jakobluthman95/dogumentor/desktop";
 export type { PageStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/notion";
-export type { Comment, Review } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";
+export type { Attachment, Comment, Review } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";
 export { Decision, Kind, Origin } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";
 export type {
   BaseChoice,
@@ -36,12 +39,13 @@ export type {
   PRFeedback,
   ReviewSummary,
   Rule,
+  SnapshotInfo,
   Thread,
   ThreadComment,
 } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/codereview";
 export type { Check } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/setup";
 export { CheckState } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/setup";
-export type { ClientStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/mcpserve";
+export type { Status as AgentStatus, Step as ConnectStep } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/connect";
 export type { Topic as HelpTopic } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/guide";
 export type { Entry as ShareEntry } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/share";
 

@@ -23,10 +23,12 @@ export function SettingsDialog({
   open,
   onOpenChange,
   onReposChanged,
+  onRunSetup,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onReposChanged: () => void;
+  onRunSetup: () => void;
 }) {
   const [section, setSection] = useState<Section>("code");
 
@@ -55,7 +57,7 @@ export function SettingsDialog({
           {section === "code" && <BranchSettings onReposChanged={onReposChanged} />}
           {section === "a11y" && <AccessibilitySettings />}
           {section === "appearance" && <AppearanceSettings />}
-          {section === "general" && <GeneralSettings />}
+          {section === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
         </div>
       </DialogContent>
     </Dialog>
@@ -102,7 +104,7 @@ function AppearanceSettings() {
   );
 }
 
-function GeneralSettings() {
+function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   const [loc, setLoc] = useState<Locations | null>(null);
   useEffect(() => {
     SetupService.Locations().then(setLoc);
@@ -115,16 +117,27 @@ function GeneralSettings() {
       {loc && (
         <>
           <Row title="Docs folder" path={loc.docsDir} onReveal={() => reveal("docs")}>
-            Where your docs live. Change it by running <code>dgm init</code> in a terminal.
+            Where your docs live. Change it with Run setup again below.
           </Row>
           <Row title="Settings file" path={loc.envFile} onReveal={() => reveal("config")}>
             {loc.envFileFound ? "Tokens and options for dgm and the app." : "Not created yet; dgm init creates it."}
           </Row>
           <Row title="App settings" path={loc.settingsFile} onReveal={() => reveal("config")}>
-            The repos listed under Code and their base-branch rules.
+            The repos and folders listed in Code, and their base-branch rules.
           </Row>
         </>
       )}
+      <div className="flex items-start gap-3 border-t pt-4">
+        <div className="grid min-w-0 flex-1 gap-1">
+          <span className="font-medium">Setup</span>
+          <span className="text-muted-foreground text-xs">
+            The first-start steps again: docs folder, command-line tool, agents and publishing.
+          </span>
+        </div>
+        <Button variant="outline" size="sm" onClick={onRunSetup}>
+          Run setup again
+        </Button>
+      </div>
     </section>
   );
 }

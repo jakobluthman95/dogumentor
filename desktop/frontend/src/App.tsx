@@ -5,10 +5,16 @@ import {
   CircleCheck,
   CircleDot,
   CircleHelp,
+  Copy,
+  Ellipsis,
   ExternalLink,
   FileText,
   FolderSearch,
+  GitCompare,
   History,
+  Link2,
+  Link2Off,
+  RefreshCw,
   ListChecks,
   Loader2,
   MessageSquare,
@@ -28,7 +34,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { FileTree } from "@/components/file-tree";
 import { NotionDialog } from "@/components/notion-dialog";
-import { ShareActions } from "@/components/share-actions";
+import { ShareActions, type ShareHandle } from "@/components/share-actions";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { HistoryPanel } from "@/components/history-panel";
 import { ReviewableProse } from "@/components/reviewable-prose";
 import { agentLabel, basename, ReviewPanel } from "@/components/review-panel";
@@ -37,8 +50,10 @@ import { HelpView } from "@/components/help-view";
 import { SetupView } from "@/components/setup-view";
 import { CodeReviewView } from "@/components/code-review-view";
 import { SettingsDialog } from "@/components/settings-dialog";
+import { FirstRun } from "@/components/first-run";
+import type { Section } from "@/components/activity-rail";
 import { useAddRepo } from "@/components/repo-picker";
-import { onOpenHelp, type HelpTarget } from "@/lib/help";
+import { onOpenHelp, openHelp, type HelpTarget } from "@/lib/help";
 import {
   Decision,
   DocsService,
@@ -90,6 +105,26 @@ export default function App() {
     | null
   >(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [firstRun, setFirstRun] = useState(false);
+  const [section, setSectionState] = useState<Section>(() => {
+    try {
+      const v = localStorage.getItem("dgm.section");
+      return v === "reviews" || v === "code" ? v : "docs";
+    } catch {
+      return "docs";
+    }
+  });
+  const setSection = useCallback((next: Section) => {
+    setSectionState(next);
+    try {
+      localStorage.setItem("dgm.section", next);
+    } catch {
+      return;
+    }
+  }, []);
+  const [sideTab, setSideTab] = useState<"comments" | "history">("comments");
+  const [publishing, setPublishing] = useState({ notion: false, github: false });
+  const shareRef = useRef<ShareHandle>(null);
   const [repos, setRepos] = useState<RepoStatus[]>([]);
   const [suggestedRepos, setSuggestedRepos] = useState<string[]>([]);
   const loadRepos = useCallback(() => {
@@ -142,7 +177,12 @@ export default function App() {
     loadStatuses();
     loadReviews();
     loadRepos();
-    SetupService.Checks().then((c) => setSetupProblems((c ?? []).filter((x) => x.state === CheckState.CheckProblem).length));
+    SetupService.Checks().then((c) => {
+      setSetupProblems((c ?? []).filter((x) => x.state === CheckState.CheckProblem).length);
+      const ok = (name: string) => (c ?? []).some((x) => x.name === name && x.state === CheckState.CheckOK);
+      setPublishing({ notion: ok("notion"), github: ok("github") });
+    });
+    SetupService.NeedsSetup().then((n) => n && setFirstRun(true));
     const offHelp = onOpenHelp((target) => setScreen({ kind: "help", target }));
     DocsService.HighlightCSS().then((css) => {
       const style = document.createElement("style");
@@ -171,13 +211,16 @@ export default function App() {
         if (r.kind === Kind.Code && r.repo) {
           setPlan(null);
           setSelected(null);
+          setSection("code");
           setScreen({ kind: "code", root: r.repo });
         } else if (r.kind === Kind.Plan) {
           setPlan(r);
           setSelected(null);
+          setSection("reviews");
         } else if (r.rel) {
           setPlan(null);
           setSelected(r.rel);
+          setSection("reviews");
         }
       }),
       Events.On("docs:changed", (ev) => {
@@ -193,6 +236,18 @@ export default function App() {
       offHelp();
     };
   }, [loadFiles, loadStatuses, loadDoc, loadVersions, loadReviews]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+      const next = ({ "1": "docs", "2": "reviews", "3": "code" } as const)[e.key as "1" | "2" | "3"];
+      if (!next) return;
+      e.preventDefault();
+      setSection(next);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setSection]);
 
   useEffect(() => {
     setView("preview");
@@ -231,6 +286,7 @@ export default function App() {
       const r = review ?? (await ReviewService.Start(selected));
       setReview(r);
       setView("preview");
+      setSideTab("comments");
       setReviewMode(true);
       ReviewService.Targets().then((t) => setTargets(t ?? []));
     } catch (err) {
@@ -309,8 +365,11 @@ export default function App() {
     }
   }
 
+  const showNotion = publishing.notion || !!page;
+  const showShare = publishing.github || !!shared;
+
   return (
-    <SidebarProvider className="h-svh overflow-hidden">
+    <SidebarProvider className="h-svh overflow-hidden" style={{ "--sidebar-width": "19.5rem" } as React.CSSProperties}>
       <FileTree
         files={files}
         statuses={statuses}
@@ -327,6 +386,11 @@ export default function App() {
             ? setSettingsOpen(true)
             : setScreen(kind === "help" ? { kind, target: { topic: "app" } } : { kind })
         }
+        section={section}
+        onSection={(next) => {
+          setSection(next);
+          if (screen && screen.kind !== "code") setScreen(null);
+        }}
         repos={repos}
         suggestedRepos={suggestedRepos}
         activeRepo={screen?.kind === "code" ? screen.root : null}
@@ -339,9 +403,28 @@ export default function App() {
         onAddSuggested={(p) => addRepo.add([p])}
       />
       {addRepo.dialog}
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} onReposChanged={loadRepos} />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onReposChanged={loadRepos}
+        onRunSetup={() => {
+          setSettingsOpen(false);
+          setFirstRun(true);
+        }}
+      />
+      {firstRun && (
+        <FirstRun
+          onDone={() => {
+            setFirstRun(false);
+            loadRepos();
+            SetupService.Checks().then((c) =>
+              setSetupProblems((c ?? []).filter((x) => x.state === CheckState.CheckProblem).length),
+            );
+          }}
+        />
+      )}
       <SidebarInset className="min-w-0">
-        <header className="drag-region flex h-12 shrink-0 items-center gap-2 border-b px-3">
+        <header className="drag-region @container/header flex h-12 shrink-0 items-center gap-2 border-b px-3">
           <WindowControlsSpace />
           <SidebarTrigger className="no-drag" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
@@ -373,11 +456,11 @@ export default function App() {
             </>
           ) : doc ? (
             <>
-              <span className="text-muted-foreground truncate text-sm" title={doc.rel}>
+              <span className="text-muted-foreground min-w-0 truncate text-sm" title={doc.rel}>
                 {doc.rel}
               </span>
               <NotionBadge state={page?.state} />
-              <div className="no-drag ml-auto flex items-center gap-1">
+              <div className="no-drag ml-auto flex shrink-0 items-center gap-1">
                 <Button variant={reviewMode ? "secondary" : "outline"} size="sm" onClick={toggleReview}>
                   <MessageSquare />
                   {reviewMode ? "Reviewing" : "Review"}
@@ -387,30 +470,66 @@ export default function App() {
                     </Badge>
                   )}
                 </Button>
-                <Tabs
-                  value={view === "version" || reviewMode ? "" : view}
-                  onValueChange={(v) => {
-                    setReviewMode(false);
-                    setView(v as View);
+                {page && (
+                  <Tabs
+                    className="hidden @3xl/header:flex"
+                    value={view === "version" || reviewMode ? "" : view}
+                    onValueChange={(v) => {
+                      setReviewMode(false);
+                      setView(v as View);
+                    }}
+                  >
+                    <TabsList>
+                      <TabsTrigger value="preview">Preview</TabsTrigger>
+                      <TabsTrigger value="notion">Notion diff</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                )}
+                {(showNotion || showShare) && (
+                  <Separator orientation="vertical" className="mx-1 hidden data-[orientation=vertical]:h-4 @4xl/header:block" />
+                )}
+                {showNotion && (
+                  <Button
+                    variant={page ? "outline" : "default"}
+                    size="sm"
+                    className="hidden @4xl/header:inline-flex"
+                    onClick={() => setNotionOpen(true)}
+                  >
+                    <Send />
+                    {page ? "Push" : "Publish"}
+                  </Button>
+                )}
+                {showShare && (
+                  <ShareActions ref={shareRef} rel={doc.rel} entry={shared} buttonsClassName="hidden @4xl/header:flex" />
+                )}
+                <IconButton
+                  label="History"
+                  active={reviewMode ? sideTab === "history" : historyOpen}
+                  onClick={() => {
+                    if (reviewMode) setSideTab((t) => (t === "history" ? "comments" : "history"));
+                    else setHistoryOpen((o) => !o);
                   }}
                 >
-                  <TabsList>
-                    <TabsTrigger value="preview">Preview</TabsTrigger>
-                    <TabsTrigger value="notion" disabled={!page}>
-                      Notion diff
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
-                <Button variant={page ? "outline" : "default"} size="sm" onClick={() => setNotionOpen(true)}>
-                  <Send />
-                  {page ? "Push" : "Publish"}
-                </Button>
-                <ShareActions rel={doc.rel} entry={shared} />
-                <IconButton label="History" active={historyOpen} onClick={() => setHistoryOpen((o) => !o)}>
                   <History />
                 </IconButton>
-                <MoreActions rel={doc.rel} notionUrl={page?.url} />
+                <MoreMenu
+                  rel={doc.rel}
+                  notionUrl={page?.url}
+                  hasPage={!!page}
+                  shared={!!shared}
+                  showNotion={showNotion}
+                  showShare={showShare}
+                  onPreview={() => {
+                    setReviewMode(false);
+                    setView("preview");
+                  }}
+                  onNotionDiff={() => {
+                    setReviewMode(false);
+                    setView("notion");
+                  }}
+                  onPublish={() => setNotionOpen(true)}
+                  share={shareRef}
+                />
               </div>
             </>
           ) : (
@@ -463,6 +582,7 @@ export default function App() {
                   comments={reviewMode ? rv.comments : []}
                   activeId={rv.activeId}
                   onAdd={rv.add}
+                  reviewId={review?.id}
                   onSelectComment={rv.setActiveId}
                   onMissing={rv.onMissing}
                   baseline={sinceReview && sinceReview.html !== doc.html ? sinceReview.html : undefined}
@@ -500,9 +620,15 @@ export default function App() {
                       <ToggleGroupItem value="diff">Compare with current</ToggleGroupItem>
                       <ToggleGroupItem value="rendered">Rendered</ToggleGroupItem>
                     </ToggleGroup>
-                    <IconButton label="Close version" onClick={() => setView("preview")}>
-                      <X />
-                    </IconButton>
+                    {reviewMode ? (
+                      <Button size="sm" variant="outline" onClick={() => setView("preview")}>
+                        Back to review
+                      </Button>
+                    ) : (
+                      <IconButton label="Close version" onClick={() => setView("preview")}>
+                        <X />
+                      </IconButton>
+                    )}
                   </div>
                   {versionMode === "rendered" ? (
                     <ReviewableProse html={version.html} onClick={onDocClick} />
@@ -522,22 +648,41 @@ export default function App() {
             {reviewMode && review ? (
               <>
                 <ResizableHandle />
-                <ResizablePanel id="review" defaultSize="30" minSize="22" maxSize="45">
-                  <ReviewPanel
-                    review={review}
-                    comments={rv.comments}
-                    note={rv.note}
-                    missing={rv.missing}
-                    activeId={rv.activeId}
-                    targets={targets}
-                    busy={rv.busy}
-                    onSelect={rv.setActiveId}
-                    onChange={rv.change}
-                    onSubmit={submitReview}
-                    onDiscard={discardReview}
-                    onCopy={rv.copy}
-                    onClose={() => setReviewMode(false)}
-                  />
+                <ResizablePanel id="review" defaultSize="30" minSize="22" maxSize="45" className="flex min-w-0 flex-col">
+                  <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as "comments" | "history")} className="shrink-0 border-b px-3 py-2">
+                    <TabsList className="w-full">
+                      <TabsTrigger value="comments">
+                        Comments{rv.comments.length > 0 ? ` (${rv.comments.length})` : ""}
+                      </TabsTrigger>
+                      <TabsTrigger value="history">History</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                  <div className="min-h-0 min-w-0 flex-1">
+                    {sideTab === "history" ? (
+                      <HistoryPanel
+                        bare
+                        versions={versions}
+                        selected={view === "version" ? (version?.v.id ?? null) : null}
+                        onSelect={selectVersion}
+                      />
+                    ) : (
+                      <ReviewPanel
+                        review={review}
+                        comments={rv.comments}
+                        note={rv.note}
+                        missing={rv.missing}
+                        activeId={rv.activeId}
+                        targets={targets}
+                        busy={rv.busy}
+                        onSelect={rv.setActiveId}
+                        onChange={rv.change}
+                        onSubmit={submitReview}
+                        onDiscard={discardReview}
+                        onCopy={rv.copy}
+                        onClose={() => setReviewMode(false)}
+                      />
+                    )}
+                  </div>
                 </ResizablePanel>
               </>
             ) : historyOpen && (
@@ -564,12 +709,12 @@ function NotionBadge({ state }: { state?: string }) {
   if (!state) return null;
   return state === "synced" ? (
     <Badge variant="secondary" className="shrink-0">
-      <CircleCheck className="text-emerald-600 dark:text-emerald-500" />
+      <CircleCheck className="text-success" />
       Synced
     </Badge>
   ) : (
     <Badge variant="secondary" className="shrink-0">
-      <CircleDot className="text-amber-500" />
+      <CircleDot className="text-warning" />
       Changed since push
     </Badge>
   );
@@ -598,22 +743,106 @@ function IconButton({
   );
 }
 
-function MoreActions({ rel, notionUrl }: { rel: string; notionUrl?: string }) {
+function MoreMenu({
+  rel,
+  notionUrl,
+  hasPage,
+  shared,
+  showNotion,
+  showShare,
+  onPreview,
+  onNotionDiff,
+  onPublish,
+  share,
+}: {
+  rel: string;
+  notionUrl?: string;
+  hasPage: boolean;
+  shared: boolean;
+  showNotion: boolean;
+  showShare: boolean;
+  onPreview: () => void;
+  onNotionDiff: () => void;
+  onPublish: () => void;
+  share: React.RefObject<ShareHandle | null>;
+}) {
   const run = (fn: () => Promise<unknown>) => fn().catch((err) => toast.error(errorMessage(err)));
   return (
-    <>
-      {notionUrl && (
-        <IconButton label="Open in Notion" onClick={() => run(() => Browser.OpenURL(notionUrl))}>
-          <ExternalLink />
-        </IconButton>
-      )}
-      <IconButton label="Open in editor" onClick={() => run(() => DocsService.OpenInEditor(rel))}>
-        <SquarePen />
-      </IconButton>
-      <IconButton label="Reveal in Finder" onClick={() => run(() => DocsService.Reveal(rel))}>
-        <FolderSearch />
-      </IconButton>
-    </>
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="More">
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>More</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end">
+        {hasPage && (
+          <>
+            <DropdownMenuItem onSelect={onPreview}>
+              <FileText />
+              Preview
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onNotionDiff}>
+              <GitCompare />
+              Notion diff
+            </DropdownMenuItem>
+          </>
+        )}
+        {showNotion && (
+          <DropdownMenuItem onSelect={onPublish}>
+            <Send />
+            {hasPage ? "Push to Notion…" : "Publish to Notion…"}
+          </DropdownMenuItem>
+        )}
+        {showShare &&
+          (shared ? (
+            <>
+              <DropdownMenuItem onSelect={() => share.current?.copy()}>
+                <Copy />
+                Copy share link
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => share.current?.share()}>
+                <RefreshCw />
+                Update shared link…
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => share.current?.unshare()}>
+                <Link2Off />
+                Stop sharing…
+              </DropdownMenuItem>
+            </>
+          ) : (
+            <DropdownMenuItem onSelect={() => share.current?.share()}>
+              <Link2 />
+              Share by link…
+            </DropdownMenuItem>
+          ))}
+        {!showNotion && !showShare && (
+          <DropdownMenuItem onSelect={() => openHelp("notion", "connecting-notion")}>
+            <Send />
+            Set up publishing…
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        {notionUrl && (
+          <DropdownMenuItem onSelect={() => run(() => Browser.OpenURL(notionUrl))}>
+            <ExternalLink />
+            Open in Notion
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => run(() => DocsService.OpenInEditor(rel))}>
+          <SquarePen />
+          Open in editor
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => run(() => DocsService.Reveal(rel))}>
+          <FolderSearch />
+          Reveal in Finder
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

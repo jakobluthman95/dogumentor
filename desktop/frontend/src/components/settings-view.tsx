@@ -68,7 +68,7 @@ export function BranchSettings({
         <Loader2 className="text-muted-foreground animate-spin" />
       ) : repos.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          Add a repo under Code in the sidebar first.
+          Add a repo or folder in Code (on the rail, ⌘3) first.
         </p>
       ) : (
         repos.map((r) => (

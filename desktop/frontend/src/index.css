@@ -7,8 +7,19 @@
 @plugin "@tailwindcss/typography";
 
 @theme inline {
-    --font-heading: var(--font-sans);
+    --font-heading: "New York", ui-serif, Georgia, serif;
     --font-sans: 'Geist Variable', sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --color-link: var(--link);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-danger: var(--danger);
+    --color-info: var(--info);
+    --color-highlight: var(--highlight);
+    --color-diff-add: var(--diff-add);
+    --color-diff-remove: var(--diff-remove);
+    --color-diff-add-bg: var(--diff-add-bg);
+    --color-diff-remove-bg: var(--diff-remove-bg);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -50,72 +61,92 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    --background: #FEFAF4;
+    --foreground: #2B2118;
+    --card: #FFFFFF;
+    --card-foreground: #2B2118;
+    --popover: #FFFFFF;
+    --popover-foreground: #2B2118;
+    --primary: #005AED;
+    --primary-foreground: #FFFFFF;
+    --secondary: #F8ECDE;
+    --secondary-foreground: #2B2118;
+    --muted: #F5EDE1;
+    --muted-foreground: #6E5D4E;
+    --accent: #F3E7D6;
+    --accent-foreground: #2B2118;
+    --destructive: #CC3000;
+    --border: #EADCC9;
+    --input: #E2D2BC;
+    --ring: #005AED;
+    --chart-1: #005AED;
+    --chart-2: #B87A2E;
+    --chart-3: #507D2A;
+    --chart-4: #0D2481;
+    --chart-5: #CC3000;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar: #F8F1E7;
+    --sidebar-foreground: #2B2118;
+    --sidebar-primary: #005AED;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #EFE3D2;
+    --sidebar-accent-foreground: #2B2118;
+    --sidebar-border: #EADCC9;
+    --sidebar-ring: #005AED;
+    --link: #005AED;
+    --success: #507D2A;
+    --warning: #9A6700;
+    --danger: #CC3000;
+    --info: #005AED;
+    --highlight: #B87A2E;
+    --diff-add: #3E6B1F;
+    --diff-remove: #B32A00;
+    --diff-add-bg: rgba(80, 125, 42, 0.12);
+    --diff-remove-bg: rgba(204, 48, 0, 0.1);
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #17130F;
+    --foreground: #F3EBDF;
+    --card: #1F1A15;
+    --card-foreground: #F3EBDF;
+    --popover: #1F1A15;
+    --popover-foreground: #F3EBDF;
+    --primary: #005AED;
+    --primary-foreground: #FFFFFF;
+    --secondary: #2A2119;
+    --secondary-foreground: #F3EBDF;
+    --muted: #241E18;
+    --muted-foreground: #A89886;
+    --accent: #2A2119;
+    --accent-foreground: #F3EBDF;
+    --destructive: #FF7A52;
+    --border: #2E2620;
+    --input: #3A3028;
+    --ring: #5C9BFF;
+    --chart-1: #5C9BFF;
+    --chart-2: #E0A85A;
+    --chart-3: #8DB86A;
+    --chart-4: #F8ECDE;
+    --chart-5: #FF7A52;
+    --sidebar: #120F0C;
+    --sidebar-foreground: #F3EBDF;
+    --sidebar-primary: #005AED;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #241E18;
+    --sidebar-accent-foreground: #F3EBDF;
+    --sidebar-border: #2A231D;
+    --sidebar-ring: #5C9BFF;
+    --link: #5C9BFF;
+    --success: #8DB86A;
+    --warning: #FFC700;
+    --danger: #FF7A52;
+    --info: #5C9BFF;
+    --highlight: #E0A85A;
+    --diff-add: #8DB86A;
+    --diff-remove: #FF7A52;
+    --diff-add-bg: rgba(141, 184, 106, 0.12);
+    --diff-remove-bg: rgba(255, 122, 82, 0.12);
 }
 
 @layer base {
@@ -151,27 +182,27 @@
 }
 
 ::highlight(dgm-comment) {
-  background-color: color-mix(in oklab, var(--color-amber-300) 45%, transparent);
+  background-color: color-mix(in oklab, var(--highlight) 30%, transparent);
 }
 
 ::highlight(dgm-comment-active) {
-  background-color: color-mix(in oklab, var(--color-amber-400) 75%, transparent);
+  background-color: color-mix(in oklab, var(--highlight) 55%, transparent);
 }
 
 ::highlight(dgm-pending) {
-  background-color: color-mix(in oklab, var(--color-sky-300) 50%, transparent);
+  background-color: color-mix(in oklab, var(--info) 28%, transparent);
 }
 
 .dark ::highlight(dgm-comment) {
-  background-color: color-mix(in oklab, var(--color-amber-500) 35%, transparent);
+  background-color: color-mix(in oklab, var(--highlight) 28%, transparent);
 }
 
 .dark ::highlight(dgm-comment-active) {
-  background-color: color-mix(in oklab, var(--color-amber-500) 65%, transparent);
+  background-color: color-mix(in oklab, var(--highlight) 50%, transparent);
 }
 
 .dark ::highlight(dgm-pending) {
-  background-color: color-mix(in oklab, var(--color-sky-500) 40%, transparent);
+  background-color: color-mix(in oklab, var(--info) 32%, transparent);
 }
 
 .doc-prose .dgm-changed-block,
@@ -181,11 +212,11 @@
 }
 
 .doc-prose .dgm-changed-block {
-  background-color: color-mix(in oklab, var(--color-sky-400) 8%, transparent);
+  background-color: color-mix(in oklab, var(--info) 8%, transparent);
 }
 
 .doc-prose .dgm-added-block {
-  background-color: color-mix(in oklab, var(--color-emerald-400) 9%, transparent);
+  background-color: color-mix(in oklab, var(--success) 10%, transparent);
 }
 
 .doc-prose .dgm-changed-block::before,
@@ -205,11 +236,11 @@
 }
 
 .doc-prose .dgm-changed-block::before {
-  background-color: var(--color-sky-500);
+  background-color: var(--info);
 }
 
 .doc-prose .dgm-added-block::before {
-  background-color: var(--color-emerald-500);
+  background-color: var(--success);
 }
 
 .doc-prose tr.dgm-changed-block::before,
@@ -218,13 +249,13 @@
 }
 
 .doc-prose .dgm-change-focus {
-  outline: 2px solid var(--color-sky-500);
+  outline: 2px solid var(--info);
   outline-offset: 4px;
 }
 
 .doc-prose .dgm-removed {
   margin-block: 0.75em;
-  border-left: 3px solid var(--color-rose-400);
+  border-left: 3px solid var(--danger);
   padding-left: 0.75rem;
   color: var(--muted-foreground);
   font-size: 0.875em;
@@ -240,11 +271,11 @@
 }
 
 ::highlight(dgm-changed) {
-  background-color: color-mix(in oklab, var(--color-sky-300) 55%, transparent);
+  background-color: color-mix(in oklab, var(--info) 30%, transparent);
 }
 
 .dark ::highlight(dgm-changed) {
-  background-color: color-mix(in oklab, var(--color-sky-500) 40%, transparent);
+  background-color: color-mix(in oklab, var(--info) 32%, transparent);
 }
 
 .dgm-comment-glyph {
@@ -260,7 +291,7 @@
   height: 16px;
   margin-top: 1px;
   border-radius: 4px;
-  background: #005aed;
+  background: var(--primary);
   color: white;
   font-weight: 700;
   font-size: 13px;
@@ -268,13 +299,57 @@
 }
 
 .dgm-commented {
-  background-color: color-mix(in oklab, var(--color-amber-300) 22%, transparent);
+  background-color: color-mix(in oklab, var(--highlight) 18%, transparent);
 }
 
 .dgm-commented-active {
-  background-color: color-mix(in oklab, var(--color-amber-400) 40%, transparent);
+  background-color: color-mix(in oklab, var(--highlight) 34%, transparent);
 }
 
 .dgm-zone {
   z-index: 10;
+}
+
+.doc-prose {
+  --tw-prose-body: var(--foreground);
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-lead: var(--muted-foreground);
+  --tw-prose-links: var(--link);
+  --tw-prose-bold: var(--foreground);
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-bullets: var(--border);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--foreground);
+  --tw-prose-quote-borders: var(--highlight);
+  --tw-prose-captions: var(--muted-foreground);
+  --tw-prose-code: var(--foreground);
+  --tw-prose-pre-code: var(--foreground);
+  --tw-prose-pre-bg: var(--card);
+  --tw-prose-th-borders: var(--border);
+  --tw-prose-td-borders: var(--border);
+  --tw-prose-invert-body: var(--foreground);
+  --tw-prose-invert-headings: var(--foreground);
+  --tw-prose-invert-links: var(--link);
+  --tw-prose-invert-bold: var(--foreground);
+  --tw-prose-invert-counters: var(--muted-foreground);
+  --tw-prose-invert-bullets: var(--border);
+  --tw-prose-invert-hr: var(--border);
+  --tw-prose-invert-quotes: var(--foreground);
+  --tw-prose-invert-quote-borders: var(--highlight);
+  --tw-prose-invert-captions: var(--muted-foreground);
+  --tw-prose-invert-code: var(--foreground);
+  --tw-prose-invert-pre-code: var(--foreground);
+  --tw-prose-invert-pre-bg: var(--card);
+  --tw-prose-invert-th-borders: var(--border);
+  --tw-prose-invert-td-borders: var(--border);
+}
+
+.doc-prose :is(h1, h2, h3) {
+  font-family: var(--font-heading);
+  letter-spacing: -0.01em;
+}
+
+.doc-prose img {
+  cursor: zoom-in;
+  border-radius: 0.5rem;
 }

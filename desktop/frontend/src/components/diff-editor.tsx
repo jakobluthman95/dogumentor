@@ -4,6 +4,7 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/languages/definitions/markdown/register";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { useTheme } from "next-themes";
+import { editorTheme } from "@/lib/monaco-theme";
 import { Columns2, Rows2 } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -53,7 +54,7 @@ export default function MarkdownDiff({ original, modified, originalLabel, modifi
           original={original}
           modified={modified}
           language="markdown"
-          theme={resolvedTheme === "dark" ? "vs-dark" : "light"}
+          theme={editorTheme(resolvedTheme)}
           options={{
             readOnly: true,
             originalEditable: false,

@@ -17,15 +17,21 @@ type Props = {
   versions: Version[];
   selected: string | null;
   onSelect: (version: Version) => void;
+  bare?: boolean;
 };
 
-export function HistoryPanel({ versions, selected, onSelect }: Props) {
+const whyFew =
+  "History starts when Dogumentor first opens a doc. A version is saved each time the file changes while the app is running; changes made while it's closed become one version.";
+
+export function HistoryPanel({ versions, selected, onSelect, bare = false }: Props) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-sm font-medium">
-        <History className="size-4" />
-        History
-      </div>
+      {!bare && (
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-sm font-medium">
+          <History className="size-4" />
+          History
+        </div>
+      )}
       {versions.length === 0 ? (
         <Empty>
           <EmptyHeader>
@@ -34,7 +40,7 @@ export function HistoryPanel({ versions, selected, onSelect }: Props) {
             </EmptyMedia>
             <EmptyTitle>No versions yet</EmptyTitle>
             <EmptyDescription>
-              Dogumentor saves a version each time the doc is saved, pushed or shared. <LearnMore topic="app" anchor="reading" />
+              {whyFew} <LearnMore topic="app" anchor="reading" />
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -70,6 +76,7 @@ export function HistoryPanel({ versions, selected, onSelect }: Props) {
               );
             })}
           </ol>
+          {versions.length <= 2 && <p className="text-muted-foreground px-4 pb-4 text-xs">{whyFew}</p>}
         </ScrollArea>
       )}
     </div>
