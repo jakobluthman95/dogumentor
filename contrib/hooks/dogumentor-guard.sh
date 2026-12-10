@@ -1,5 +1,6 @@
 #!/bin/sh
-cmd=$(jq -r '.tool_input.command // empty')
+agent="${1:-claude-code}"
+cmd=$(jq -r '.tool_input.command // .command // empty')
 [ -z "$cmd" ] && exit 0
 
 reason=""
@@ -12,4 +13,9 @@ elif printf '%s' "$cmd" | grep -Eq '(^|[;&|(` /])gh[[:space:]]+gist([[:space:]]|
 fi
 
 [ -z "$reason" ] && exit 0
-jq -n --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}'
+case "$agent" in
+  cursor)
+    jq -n --arg r "$reason" '{permission: "ask", user_message: $r, agent_message: $r}' ;;
+  *)
+    jq -n --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}' ;;
+esac

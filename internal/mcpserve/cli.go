@@ -17,9 +17,12 @@ const usage = `Usage:
 
 Clients: %s
 
-Tools: review_doc, review_plan, wait_for_review, pending_reviews (reviews in the
-desktop app), find_docs and read_doc (read-only search of the docs folder).
-The server never writes to Notion or gists.`
+Tools: review_doc, review_plan, review_code, wait_for_review, pending_reviews
+(reviews in the desktop app); find_docs, read_doc and check_doc (read-only);
+new_doc and update_doc (write docs; update_doc only changes docs created through
+Dogumentor). The server never writes to Notion or gists.
+
+dgm connect <agent> sets up the MCP server together with the skill and hooks.`
 
 func Run(dir, version string, args []string) error {
 	if len(args) == 0 {
@@ -56,7 +59,7 @@ func configCmd(args []string) error {
 		fmt.Print(Snippet(c, exe, home))
 		return nil
 	}
-	for i, c := range clients {
+	for i, c := range allClients() {
 		if i > 0 {
 			fmt.Println()
 		}

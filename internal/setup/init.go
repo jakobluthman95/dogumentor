@@ -119,7 +119,7 @@ func Init(args []string) error {
 	}
 	fmt.Println(term.DimStyle.Render(`
 Next:
-  dgm skill install   teach your AI agent to use Dogumentor
+  dgm connect         list your agents; dgm connect <agent> sets one up
   dgm doctor          check everything`))
 	return nil
 }

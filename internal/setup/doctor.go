@@ -2,8 +2,10 @@ package setup
 
 import (
 	"fmt"
+	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/jakobluthman95/dogumentor/internal/docs"
@@ -80,21 +82,7 @@ func Checks(dir string) []Check {
 	}
 	optional("github", gh, ghDetail)
 
-	switch state, _, err := skill.Status(skill.DefaultDir()); {
-	case err != nil:
-		add("skill", CheckInfo, err.Error())
-	case state == skill.Matches:
-		add("skill", CheckOK, term.Tildify(skill.DefaultDir())+" matches this dgm version")
-	case state == skill.Outdated:
-		add("skill", CheckInfo, term.Tildify(skill.DefaultDir())+" is from an older dgm: run dgm skill install to update it")
-	case state == skill.Customised:
-		add("skill", CheckInfo, term.Tildify(skill.DefaultDir())+" is customised (changed after install, or not installed by Dogumentor): dgm skill diff")
-	default:
-		add("skill", CheckInfo, "not installed in "+term.Tildify(skill.DefaultDir())+": dgm skill install")
-	}
-	if old := skill.LegacyDir(skill.DefaultDir()); old != "" {
-		add("skill", CheckInfo, "mdv's old skill is still in "+term.Tildify(old)+": agents see two skills; move any changes into "+term.Tildify(skill.DefaultDir())+" and delete it")
-	}
+	skillChecks(add)
 	if old := LegacyEnvVars(); len(old) > 0 {
 		add("settings", CheckProblem, "old mdv settings are still set and ignored: "+strings.Join(old, ", "))
 	}
@@ -115,4 +103,42 @@ func Doctor(dir string) error {
 		fmt.Println(term.DimStyle.Render("\nFix the ✗ items above (" + strings.Join(problems, ", ") + "); Notion and GitHub are optional."))
 	}
 	return nil
+}
+
+func skillChecks(add func(string, CheckState, string)) {
+	home, _ := os.UserHomeDir()
+	shared := skill.DefaultDir()
+	switch state, _, err := skill.Status(shared); {
+	case err != nil:
+		add("skill", CheckInfo, err.Error())
+	case state == skill.Matches:
+		add("skill", CheckOK, term.Tildify(shared)+" matches this dgm version")
+	case state == skill.Outdated:
+		add("skill", CheckInfo, term.Tildify(shared)+" is from an older dgm: run dgm skill install to update it")
+	case state == skill.Customised:
+		add("skill", CheckInfo, term.Tildify(shared)+" is customised (changed after install, or not installed by Dogumentor): dgm skill diff")
+	default:
+		add("skill", CheckInfo, "not installed in "+term.Tildify(shared)+": dgm skill install (or dgm connect <agent>)")
+	}
+	for _, a := range agents.All() {
+		if a.SkillDir == "" || !a.Detected(home) {
+			continue
+		}
+		switch kind, detail := skill.AgentState(home, a); kind {
+		case skill.StepUpToDate:
+			add("skill", CheckOK, a.Label+": "+detail)
+		case skill.StepInstall:
+			add("skill", CheckInfo, a.Label+": "+detail+": dgm skill install --agent "+a.ID)
+		default:
+			add("skill", CheckInfo, a.Label+": "+detail)
+		}
+	}
+	if old := skill.LegacyDir(shared); old != "" {
+		add("skill", CheckInfo, "mdv's old skill (or a link to it) is still in "+term.Tildify(old)+": dgm skill install removes it")
+	}
+	if home != "" {
+		if old := skill.LegacyDir(filepath.Join(home, ".claude", "skills", agents.SkillName)); old != "" {
+			add("skill", CheckInfo, "mdv's old skill is still in "+term.Tildify(old)+": move any changes into the dogumentor skill and delete it")
+		}
+	}
 }

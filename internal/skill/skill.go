@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 	"github.com/jakobluthman95/dogumentor/internal/gitx"
 	"github.com/jakobluthman95/dogumentor/internal/term"
@@ -29,9 +30,12 @@ const skillRoot = "dogumentor"
 const skillUsage = `Usage:
   dgm skill print                 print the dogumentor agent skill bundled with this dgm
   dgm skill diff [--dir <dir>]    compare the installed skill with the bundled one (read-only)
-  dgm skill install [--dir <dir>] install the bundled skill
+  dgm skill install [--dir <dir>] [--agent <id>]
+                                  install the bundled skill
 
-  --dir <dir>  the skill folder (default ~/.claude/skills/dogumentor)
+  --dir <dir>    the skill folder (default ~/.agents/skills/dogumentor, which most agents read)
+  --agent <id>   also make it available to an agent that reads its own skills
+                 folder, as a link to the shared copy (dgm connect lists the agents)
   --force      replace a skill that was changed after Dogumentor installed it
   --yes        skip the confirmation prompt
 
@@ -61,12 +65,13 @@ func bundledSkill() ([]skillFile, error) {
 	return files, err
 }
 
+// DefaultDir is the shared skills folder most agents read.
 func DefaultDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".claude", "skills", "dogumentor")
+	return agents.SharedSkillDir(home)
 }
 
 type State int
@@ -211,8 +216,20 @@ func skillInstallCmd(args []string) error {
 	dir := skillDirFlag(fs)
 	force := fs.Bool("force", false, "install over a skill that differs")
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")
+	agent := fs.String("agent", "", "also make the skill available to this agent")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *agent != "" {
+		a, ok := agents.Find(*agent)
+		if !ok {
+			return fmt.Errorf("unknown agent %q (one of: %s)", *agent, strings.Join(agents.IDs(), ", "))
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		return installForAgent(home, a, *yes, *force)
 	}
 	state, differing, err := Status(*dir)
 	if err != nil {
@@ -251,17 +268,32 @@ func skillInstallCmd(args []string) error {
 	return tidyLegacySkill(*dir, *yes)
 }
 
-// LegacyDir is where mdv, Dogumentor's old name, installed its skill
-// (mdv-docs, next to dir), or "" when dir isn't the default folder.
+// LegacyDir is where mdv, Dogumentor's old name, left its skill (mdv-docs,
+// next to dir), or "" when there's none. A link whose target is gone counts.
 func LegacyDir(dir string) string {
-	if dir != DefaultDir() {
+	old := filepath.Join(filepath.Dir(dir), "mdv-docs")
+	info, err := os.Lstat(old)
+	if err != nil {
 		return ""
 	}
-	old := filepath.Join(filepath.Dir(dir), "mdv-docs")
+	if info.Mode()&os.ModeSymlink != 0 {
+		if _, err := os.Stat(old); err != nil {
+			return old
+		}
+	}
 	if _, err := os.Stat(filepath.Join(old, "SKILL.md")); err != nil {
 		return ""
 	}
 	return old
+}
+
+func danglingLink(p string) bool {
+	info, err := os.Lstat(p)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	_, err = os.Stat(p)
+	return err != nil
 }
 
 // legacyUnchanged reports whether mdv installed the old skill and nobody
@@ -288,12 +320,16 @@ func tidyLegacySkill(dir string, yes bool) error {
 	if old == "" {
 		return nil
 	}
-	if !legacyUnchanged(old) {
+	if !danglingLink(old) && !legacyUnchanged(old) {
 		fmt.Printf("mdv's old skill in %s was changed after it was installed, so it was left in place.\n"+
 			"Agents now see two skills: move your changes into %s, then delete the old folder.\n", term.Tildify(old), term.Tildify(dir))
 		return nil
 	}
-	if err := term.Confirm(fmt.Sprintf("Remove mdv's old skill in %s? Dogumentor's skill replaces it.", term.Tildify(old)), yes); err != nil {
+	question := fmt.Sprintf("Remove mdv's old skill in %s? Dogumentor's skill replaces it.", term.Tildify(old))
+	if danglingLink(old) {
+		question = fmt.Sprintf("Remove %s? It links to mdv's old skill, which no longer exists.", term.Tildify(old))
+	}
+	if err := term.Confirm(question, yes); err != nil {
 		fmt.Println("Left", term.Tildify(old), "in place.")
 		return nil
 	}
@@ -321,6 +357,14 @@ func writeSkillMarker(dir string) error {
 }
 
 func installSkill(dir string) error {
+	if err := writeSkill(dir); err != nil {
+		return err
+	}
+	fmt.Println("Installed the dogumentor skill in", term.Tildify(dir))
+	return nil
+}
+
+func writeSkill(dir string) error {
 	files, err := bundledSkill()
 	if err != nil {
 		return err
@@ -334,9 +378,5 @@ func installSkill(dir string) error {
 			return err
 		}
 	}
-	if err := writeSkillMarker(dir); err != nil {
-		return err
-	}
-	fmt.Println("Installed the dogumentor skill in", term.Tildify(dir))
-	return nil
+	return writeSkillMarker(dir)
 }
