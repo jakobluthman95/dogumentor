@@ -2,7 +2,7 @@
 
 A macOS app over the same docs folder, settings, Notion and share state as the terminal. Everything it does can also be done with `dgm` commands. To install it, see [Setup](setup.md#the-desktop-app-optional).
 
-The left edge has a thin **rail** with the app's three parts: **Docs**, **Reviews** and **Code** (⌘1, ⌘2, ⌘3). The sidebar next to it shows the part you picked. A badge on the rail counts what's waiting for you, and when an agent sends you a plan, a doc or code to review, the app switches to the right part by itself. Setup, Settings and Help sit at the bottom of the rail.
+The left edge has a thin **rail** with the app's three parts: **Docs**, **Plan review** and **Code review** (⌘1, ⌘2, ⌘3). Plan review holds the plans and docs your agents send you, split into **Open** (waiting for you, or being revised) and **Approved**, with dismissed ones folded away at the bottom. Each plan or doc is one row: rounds of the same plan are grouped under it (press › to list them), and the row opens the approved round, or the latest one while it's still open. Code review holds your projects (git repos or plain folders) and their changes. The sidebar next to it shows the part you picked. A badge on the rail counts what's waiting for you, and when an agent sends you a plan, a doc or code to review, the app switches to the right part by itself. Setup, Settings and Help sit at the bottom of the rail.
 
 The app is dark by default. **Settings → Appearance** switches to light or to your system's setting.
 
@@ -28,7 +28,7 @@ Every write goes through the same checks as the terminal commands, and the app r
 
 Comment on passages of a doc or a plan and send the comments to your coding agent.
 
-1. Press **Review** on a doc (or open a plan an agent sent you, under **Reviews**).
+1. Press **Review** on a doc (or open a plan an agent sent you, under **Plan review**).
 2. Select text and press **Comment**. Comments stay pinned to their passage and are saved until you send them.
 3. Add an overall note if you like, then **Request changes**. For a plan, **Approve** lets the agent start.
 
@@ -44,7 +44,7 @@ See [Agents](agents.md) to connect an agent.
 
 Review your code changes before a pull request exists, or bring in the comments reviewers left on one, and send them to your agent.
 
-1. In **Code** (on the rail), press **+** and pick a repo, a project folder that isn't a git repo, or a folder of repos: Dogumentor finds the repos inside it and you tick the ones you want. Projects your agents worked in recently show under **Suggested**.
+1. In **Code review** (on the rail), press **+** next to **Projects** and pick a repo, a project folder that isn't a git repo, or a folder of repos: Dogumentor finds the repos inside it and you tick the ones you want. Projects your agents worked in recently show under **Suggested**.
 2. Open a repo. It's compared with its **base branch**, the way a pull request is: your commits, uncommitted edits and new files.
    - Which base is used is shown next to the branch, with the reason. The open pull request's base comes first, then the base you picked for this branch, then the rules under **Settings**, then the default branch.
    - Pick another base in the list; it's remembered for the branch.
@@ -77,5 +77,6 @@ Rules are only needed in repos where different kinds of branches merge into diff
 ## Setup and help
 
 - **First start:** a short setup chooses the docs folder, installs the `dgm` command from the app, connects your agents and explains publishing. Run it again from **Settings → General → Run setup again**.
+- **Updates:** when a new release is out, **Update to v…** appears at the top of the window and installs it, `dgm` included. **Settings → Updates** checks right away.
 - **Setup** shows the same checks as `dgm doctor`, installs or updates `dgm`, and connects agents with one click: their instructions, tools and hooks. Each agent shows what it gets, as in [Agents](agents.md).
 - **Help** opens these guides. In the terminal, `dgm help <topic>` shows them too.
