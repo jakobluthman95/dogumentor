@@ -24,9 +24,12 @@ import {
   SidebarHeader,
   SidebarInput,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -34,7 +37,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Decision, type DocFile, type RepoStatus, type Review, type Statuses } from "@/lib/api";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { relativeTime } from "@/lib/format";
-import { ActivityRail, type Section } from "@/components/activity-rail";
+import { ActivityRail, sections, type Section } from "@/components/activity-rail";
+import { groupReviews, type ReviewGroup } from "@/lib/review-groups";
 
 type Props = {
   files: DocFile[];
@@ -42,7 +46,7 @@ type Props = {
   selected: string | null;
   onSelect: (rel: string) => void;
   pending: Review[];
-  plans: Review[];
+  recent: Review[];
   activePlan: string | null;
   onSelectPlan: (id: string) => void;
   page: "help" | "setup" | "settings" | null;
@@ -64,7 +68,7 @@ export function FileTree({
   selected,
   onSelect,
   pending,
-  plans,
+  recent,
   activePlan,
   onSelectPlan,
   page,
@@ -87,12 +91,19 @@ export function FileTree({
   const tree = useMemo(() => buildTree(visible), [visible]);
   const notionCount = Object.keys(statuses.notion ?? {}).length;
   const shareCount = Object.keys(statuses.share ?? {}).length;
-  const waitingDocs = pending.filter((r) => r.kind === "doc" && r.rel);
-  const waitingIds = new Set(pending.map((r) => r.id));
-  const recentPlans = plans.slice(0, 12);
-  const waitingPlans = plans.filter((p) => waitingIds.has(p.id)).length;
+  const waitingIds = useMemo(() => new Set(pending.map((r) => r.id)), [pending]);
+  const waitingReviews = pending.filter((r) => r.kind === "plan" || (r.kind === "doc" && r.rel)).length;
+  const groups = useMemo(() => {
+    const seen = new Set(recent.map((r) => r.id));
+    const extra = pending.filter((r) => !seen.has(r.id) && (r.kind === "plan" || (r.kind === "doc" && r.rel)));
+    return groupReviews([...recent, ...extra]);
+  }, [recent, pending]);
+  const openGroups = groups.filter((g) => g.state === "open");
+  const approvedGroups = groups.filter((g) => g.state === "approved").slice(0, 20);
+  const dismissedGroups = groups.filter((g) => g.state === "dismissed").slice(0, 20);
+  const groupProps = { waitingIds, selected, activePlan, onSelect, onSelectPlan };
   const waitingCode = repos.filter((r) => r.waiting).length;
-  const title = { docs: "Docs", reviews: "Reviews", code: "Code" }[section];
+  const current = sections.find((s) => s.id === section)!;
 
   return (
     <Sidebar collapsible="offcanvas">
@@ -100,14 +111,17 @@ export function FileTree({
         <ActivityRail
           section={section}
           onSection={onSection}
-          badges={{ reviews: waitingDocs.length + waitingPlans, code: waitingCode }}
+          badges={{ reviews: waitingReviews, code: waitingCode }}
           page={page}
           setupProblems={setupProblems}
           onOpenPage={onOpenPage}
         />
         <div className="flex min-w-0 flex-1 flex-col">
       <SidebarHeader className="drag-region gap-2 pt-12">
-        <span className="text-muted-foreground px-2 text-xs font-semibold tracking-wide uppercase">{title}</span>
+        <div className="grid gap-0.5 px-2">
+          <span className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">{current.label}</span>
+          {current.hint && <span className="text-muted-foreground text-xs">{current.hint}</span>}
+        </div>
         {section === "docs" && (
           <SidebarInput
             className="no-drag"
@@ -118,44 +132,38 @@ export function FileTree({
         )}
       </SidebarHeader>
       <SidebarContent>
-        {section === "reviews" && waitingDocs.length === 0 && recentPlans.length === 0 && (
+        {section === "reviews" && groups.length === 0 && (
           <p className="text-muted-foreground px-4 py-2 text-xs">
             Nothing to review. Plans and docs your agents send show up here, and so do reviews you start.
           </p>
         )}
-        {section === "reviews" && (waitingDocs.length > 0 || recentPlans.length > 0) && (
-          <SidebarGroup>
-            <SidebarGroupLabel>Plans and docs</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {waitingDocs.map((r) => (
-                  <SidebarMenuItem key={r.id}>
-                    <SidebarMenuButton isActive={selected === r.rel} onClick={() => onSelect(r.rel!)} title={r.rel}>
-                      <FileText />
-                      <span className="truncate">{r.title}</span>
-                      <WaitingDot />
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-                {recentPlans.map((p) => (
-                  <SidebarMenuItem key={p.id}>
-                    <SidebarMenuButton isActive={activePlan === p.id} onClick={() => onSelectPlan(p.id)} title={p.cwd}>
-                      <ListChecks />
-                      <span className="truncate">{p.title}</span>
-                      <PlanState plan={p} waiting={waitingIds.has(p.id)} />
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+        {section === "reviews" && openGroups.length > 0 && (
+          <ReviewGroupList label="Open" groups={openGroups} {...groupProps} />
+        )}
+        {section === "reviews" && approvedGroups.length > 0 && (
+          <ReviewGroupList label="Approved" groups={approvedGroups} {...groupProps} />
+        )}
+        {section === "reviews" && dismissedGroups.length > 0 && (
+          <Collapsible className="group/dismissed">
+            <SidebarGroup>
+              <CollapsibleTrigger asChild>
+                <SidebarGroupLabel className="hover:text-sidebar-foreground cursor-pointer gap-1">
+                  <ChevronRight className="transition-transform group-data-[state=open]/dismissed:rotate-90" />
+                  Dismissed ({dismissedGroups.length})
+                </SidebarGroupLabel>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ReviewGroupList groups={dismissedGroups} {...groupProps} bare />
+              </CollapsibleContent>
+            </SidebarGroup>
+          </Collapsible>
         )}
         {section === "code" && (
         <SidebarGroup>
-          <SidebarGroupLabel>Repos and folders</SidebarGroupLabel>
-          <SidebarGroupAction title="Add a folder or repo" onClick={onAddRepo}>
+          <SidebarGroupLabel>Projects</SidebarGroupLabel>
+          <SidebarGroupAction title="Add a project" onClick={onAddRepo}>
             <Plus />
-            <span className="sr-only">Add a folder or repo</span>
+            <span className="sr-only">Add a project</span>
           </SidebarGroupAction>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -164,7 +172,7 @@ export function FileTree({
                   <SidebarMenuButton
                     isActive={activeRepo === r.path}
                     onClick={() => onSelectRepo(r.path)}
-                    title={`${r.path}${r.folder ? "\nNot a git repo" : r.branch ? `\n${r.branch} → ${r.base}` : ""}`}
+                    title={`${r.path}${r.folder ? "\nPlain folder (not a git repo)" : r.branch ? `\nGit repo: ${r.branch} → ${r.base}` : "\nGit repo"}`}
                     className={r.error ? "opacity-50" : ""}
                   >
                     {r.folder ? <Folder /> : <FolderGit2 />}
@@ -177,12 +185,17 @@ export function FileTree({
                 </SidebarMenuItem>
               ))}
               {repos.length === 0 && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton onClick={onAddRepo} className="text-muted-foreground">
-                    <Plus />
-                    <span>Add a project to review code</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                <>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton onClick={onAddRepo} className="text-muted-foreground">
+                      <Plus />
+                      <span>Add a project</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <p className="text-muted-foreground px-2 py-1 text-xs">
+                    A git repo or a plain folder. Projects also show up here when an agent sends its changes for review.
+                  </p>
+                </>
               )}
               {suggestedRepos.length > 0 && (
                 <Collapsible className="group/sugg">
@@ -371,4 +384,108 @@ function PlanState({ plan, waiting }: { plan: Review; waiting: boolean }) {
       </TooltipContent>
     </Tooltip>
   );
+}
+
+type GroupProps = {
+  waitingIds: Set<string>;
+  selected: string | null;
+  activePlan: string | null;
+  onSelect: (rel: string) => void;
+  onSelectPlan: (id: string) => void;
+};
+
+function ReviewGroupList({
+  label,
+  groups,
+  bare,
+  ...props
+}: GroupProps & { label?: string; groups: ReviewGroup[]; bare?: boolean }) {
+  const menu = (
+    <SidebarMenu>
+      {groups.map((g) => (
+        <ReviewGroupRow key={g.key} group={g} {...props} />
+      ))}
+    </SidebarMenu>
+  );
+  if (bare) return menu;
+  return (
+    <SidebarGroup>
+      {label && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
+      <SidebarGroupContent>{menu}</SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+function ReviewGroupRow({
+  group,
+  waitingIds,
+  selected,
+  activePlan,
+  onSelect,
+  onSelectPlan,
+}: GroupProps & { group: ReviewGroup }) {
+  const { base, rounds } = group;
+  const isDoc = group.kind === "doc";
+  const openBase = () => (isDoc && base.rel ? onSelect(base.rel) : onSelectPlan(base.id));
+  const active = isDoc ? selected === base.rel && activePlan === null : activePlan === base.id;
+  const roundOf = (r: Review) => (isDoc ? 0 : r.round) || rounds.indexOf(r) + 1;
+  const openRound = (r: Review) =>
+    isDoc && base.rel && r === group.latest && group.state === "open" ? onSelect(base.rel) : onSelectPlan(r.id);
+  const row = (
+    <SidebarMenuButton isActive={active} onClick={openBase} title={isDoc ? base.rel : base.cwd}>
+      {isDoc ? <FileText /> : <ListChecks />}
+      <span className="truncate">{base.title}</span>
+      {rounds.length > 1 && (
+        <span className="text-muted-foreground ml-auto shrink-0 text-xs">round {roundOf(base)}</span>
+      )}
+      <PlanState plan={group.latest} waiting={waitingIds.has(group.latest.id)} />
+    </SidebarMenuButton>
+  );
+  if (rounds.length < 2) return <SidebarMenuItem>{row}</SidebarMenuItem>;
+  return (
+    <Collapsible asChild className="group/rounds">
+      <SidebarMenuItem>
+        {row}
+        <CollapsibleTrigger asChild>
+          <SidebarMenuAction title="Show all rounds">
+            <ChevronRight className="transition-transform group-data-[state=open]/rounds:rotate-90" />
+          </SidebarMenuAction>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub className="mr-0 pr-0">
+            {[...rounds].reverse().map((r) => (
+              <SidebarMenuSubItem key={r.id}>
+                <SidebarMenuSubButton
+                  asChild
+                  isActive={activePlan === r.id}
+                  className="cursor-pointer"
+                >
+                  <button type="button" onClick={() => openRound(r)}>
+                    <span className="truncate">Round {roundOf(r)}</span>
+                    <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                      {decisionLabel(r, waitingIds.has(r.id))}
+                    </span>
+                  </button>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            ))}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  );
+}
+
+function decisionLabel(r: Review, waiting: boolean): string {
+  if (waiting) return "waiting";
+  switch (r.decision) {
+    case Decision.Approved:
+      return "approved";
+    case Decision.Changes:
+      return "changes";
+    case Decision.Dismissed:
+      return "dismissed";
+    default:
+      return "open";
+  }
 }

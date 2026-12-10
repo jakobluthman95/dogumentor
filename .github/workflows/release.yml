@@ -55,7 +55,11 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $version" Dogumentor.app/Contents/Info.plist
           codesign --force --deep --sign - Dogumentor.app
           ditto -c -k --keepParent Dogumentor.app Dogumentor-macos.zip
-      - name: Attach to the release
-        run: gh release upload "$GITHUB_REF_NAME" desktop/bin/Dogumentor-macos.zip --clobber
+      - name: Attach to the release with its checksum
+        working-directory: desktop/bin
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --clobber
+          shasum -a 256 Dogumentor-macos.zip >> checksums.txt
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" Dogumentor-macos.zip checksums.txt --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

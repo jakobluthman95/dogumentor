@@ -1,14 +1,20 @@
 import type { ComponentType } from "react";
-import { CircleHelp, FolderGit2, Library, MessagesSquare, Settings, Wrench } from "lucide-react";
+import { CircleHelp, FileDiff, Library, ListChecks, Settings, Wrench } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export type Section = "docs" | "reviews" | "code";
 
-export const sections: { id: Section; label: string; icon: ComponentType<{ className?: string }>; key: string }[] = [
+export const sections: {
+  id: Section;
+  label: string;
+  hint?: string;
+  icon: ComponentType<{ className?: string }>;
+  key: string;
+}[] = [
   { id: "docs", label: "Docs", icon: Library, key: "⌘1" },
-  { id: "reviews", label: "Reviews", icon: MessagesSquare, key: "⌘2" },
-  { id: "code", label: "Code", icon: FolderGit2, key: "⌘3" },
+  { id: "reviews", label: "Plan review", hint: "Plans and docs from your agents", icon: ListChecks, key: "⌘2" },
+  { id: "code", label: "Code review", hint: "Changes in your projects", icon: FileDiff, key: "⌘3" },
 ];
 
 type Props = {

@@ -242,19 +242,19 @@ function PreviousComments({ previous, onFocusQuote }: { previous: PreviousRound;
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ol className="grid gap-2 pt-2">
+        <ol className="grid min-w-0 grid-cols-1 gap-2 pt-2">
           {previous.comments.map(({ comment, found }) => (
-            <li key={comment.id}>
+            <li key={comment.id} className="min-w-0">
               <button
                 type="button"
                 disabled={!found}
                 onClick={() => onFocusQuote?.(comment.quote)}
                 className={cn(
-                  "grid w-full min-w-0 gap-1 rounded-lg border p-2.5 text-left text-sm",
+                  "grid w-full min-w-0 grid-cols-1 gap-1 rounded-lg border p-2.5 text-left text-sm",
                   found ? "hover:bg-accent/50" : "opacity-80",
                 )}
               >
-                <span className="flex items-center gap-2 text-xs">
+                <span className="flex min-w-0 items-center gap-2 text-xs">
                   {comment.section && <span className="text-muted-foreground truncate">{comment.section}</span>}
                   <Badge variant={found ? "outline" : "secondary"} className="ml-auto shrink-0">
                     {found ? "Unchanged" : "Text changed"}
@@ -301,13 +301,13 @@ function CommentCard({
   return (
     <li
       className={cn(
-        "grid min-w-0 gap-2 rounded-lg border p-3 text-sm transition-colors",
+        "grid min-w-0 grid-cols-1 gap-2 rounded-lg border p-3 text-sm transition-colors",
         active ? "border-highlight bg-highlight/10" : "hover:bg-accent/50",
       )}
     >
-      <button type="button" onClick={onSelect} className="grid min-w-0 gap-1 text-left">
-        <span className="text-muted-foreground flex items-center gap-2 text-xs">
-          <span className="font-medium">#{n}</span>
+      <button type="button" onClick={onSelect} className="grid min-w-0 grid-cols-1 gap-1 text-left">
+        <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
+          <span className="shrink-0 font-medium">#{n}</span>
           {comment.section && <span className="truncate">{comment.section}</span>}
           {missing && (
             <Badge variant="outline" className="ml-auto shrink-0">
@@ -326,7 +326,7 @@ function CommentCard({
         )}
       </button>
       {editing ? (
-        <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
           <CommentEditor
             autoFocus
             reviewId={reviewId}

@@ -349,13 +349,17 @@ func (s *ReviewService) Pending() []*review.Review {
 	return out
 }
 
-// Plans lists plan reviews from the last week, newest first.
-func (s *ReviewService) Plans() []*review.Review {
+// Recent lists the plan reviews, and the doc reviews agents asked for, from
+// the last week, newest first.
+func (s *ReviewService) Recent() []*review.Review {
 	all, _ := review.List(s.dir)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	out := []*review.Review{}
 	for _, r := range all {
-		if r.Kind == review.Plan && r.Created.After(cutoff) {
+		if !r.Created.After(cutoff) {
+			continue
+		}
+		if r.Kind == review.Plan || (r.Kind == review.Doc && r.Origin != review.FromApp && r.Rel != "") {
 			out = append(out, r)
 		}
 	}

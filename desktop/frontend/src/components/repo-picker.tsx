@@ -53,10 +53,10 @@ export function useAddRepo(onAdded: () => void) {
     <Dialog open={!!found} onOpenChange={(o) => !o && setFound(null)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add repos</DialogTitle>
+          <DialogTitle>Add projects</DialogTitle>
           <DialogDescription>
-            Git repos found in {found?.folder}. Tick the ones to review, or add the folder itself to review it without
-            git.
+            Git repos found in {found?.folder}. Tick the ones to add as projects, or add the folder itself to review it
+            without git.
           </DialogDescription>
         </DialogHeader>
         <ul className="grid max-h-80 gap-1.5 overflow-y-auto">
