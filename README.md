@@ -11,13 +11,17 @@ Everything works offline. Notion and GitHub are only needed for publishing.
 
 ## Install
 
+**On a Mac:** download `Dogumentor-macos.zip` from the [latest release](https://github.com/jakobluthman95/dogumentor/releases/latest), move `Dogumentor.app` to Applications and open it. Its first-run setup does the rest: the docs folder, the `dgm` command and your agents. No terminal needed. The app isn't signed by Apple, so macOS asks you to allow it once; see [Setup](docs/guide/setup.md#the-desktop-app-optional).
+
+**Command line only** (macOS or Linux):
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jakobluthman95/dogumentor/main/install.sh | sh
 dgm init       # where your docs live; optionally connect Notion and GitHub
-dgm doctor     # check the setup
+dgm connect    # list your agents; dgm connect <agent> sets one up
 ```
 
-macOS or Linux. See the [setup guide](docs/guide/setup.md) for other ways to install and for updating.
+See the [setup guide](docs/guide/setup.md) for other ways to install and for updating.
 
 ## Use it
 
@@ -32,17 +36,15 @@ dgm help                 # guides for everything else
 ## Connect your agent
 
 ```sh
-dgm skill install                  # teach your agent where docs go and to ask before publishing
-dgm mcp install --client cursor    # optional: review and search tools (claude-code, codex, vscode, …)
+dgm connect            # the agents on this Mac, and how far each is connected
+dgm connect <agent>    # instructions, tools and hooks in one step; shows every change first
 ```
 
-Then just ask: "write up these findings", "push that doc to Notion under the team page", "let me review the plan in Dogumentor". See [Agents](docs/guide/agents.md), including how to make approval something the agent can't skip.
+Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity, VS Code, Devin, OMP and any other MCP client. Then just ask: "write up these findings", "push that doc to Notion under the team page", "let me review the plan in Dogumentor". See [Agents](docs/guide/agents.md), including how to make approval something the agent can't skip.
 
 ## Desktop app
 
-A macOS app for the same docs: a file tree with sync status, a rendered preview, Notion and share buttons, history, and review mode for sending comments to your agent. Its **Setup** page checks your setup and connects agents, and **Help** has all the guides.
-
-Download `Dogumentor-macos.zip` from the [latest release](https://github.com/jakobluthman95/dogumentor/releases/latest) and move `Dogumentor.app` to Applications. The app isn't signed by Apple, so macOS asks you to allow it once; see [Setup](docs/guide/setup.md#the-desktop-app-optional). More in [The desktop app](docs/guide/app.md).
+A macOS app for the same docs, with separate places for your docs, your reviews and code review: a file tree with sync status, a rendered preview with zoomable images, Notion and share buttons, history, and review mode for sending comments (and images) to your agent. Its **Setup** page checks your setup and connects agents, and **Help** has all the guides. More in [The desktop app](docs/guide/app.md).
 
 ## Guides
 
@@ -51,7 +53,7 @@ The same guides are available as `dgm help <topic>` in the terminal and under **
 | Guide | About |
 |---|---|
 | [Setup](docs/guide/setup.md) | Installing, `dgm init`, updating |
-| [Agents](docs/guide/agents.md) | The skill, the MCP server, Claude Code hooks, safety |
+| [Agents](docs/guide/agents.md) | Connecting agents, what each one gets, the skill, the MCP server, safety |
 | [Writing and finding docs](docs/guide/docs.md) | Viewing, the agent index, `dgm find`, templates, `signals` and `impact` |
 | [Notion](docs/guide/notion.md) | Pushing, databases, connecting Notion |
 | [Sharing](docs/guide/sharing.md) | Secret links, connecting GitHub |

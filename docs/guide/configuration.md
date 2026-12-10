@@ -24,7 +24,7 @@ echo 'export DGM_ENV_FILE=~/dev/dogumentor/.env' >> ~/.zshrc && source ~/.zshrc
 
 - It has to be set in your shell; Dogumentor can't read it from inside a settings file.
 - If it's set, the file must exist, otherwise Dogumentor stops instead of running without your settings.
-- An agent working in that folder can read the file unless your agent blocks `.env` files (for example `Read(**/.env)` in Claude Code's deny list).
+- An agent working in that folder can read the file unless your agent blocks `.env` files (most agents have a deny list or ignore file for this).
 
 ## Files Dogumentor keeps in the docs folder
 

@@ -38,15 +38,19 @@ cd desktop/frontend && pnpm test
 | `internal/safeguard/` | `dgm signals` and `dgm impact` |
 | `internal/check/` | `dgm check`, and the warnings `push` and `share` print |
 | `internal/history/` | Snapshots of earlier doc versions in `<docs>/.dogumentor/history/` |
-| `internal/review/` | `dgm review`: reviews in the app, the Claude Code hooks, the app's socket client, Orca delivery |
-| `internal/mcpserve/` | `dgm mcp`: the MCP server and `dgm mcp install` |
+| `internal/agents/` | The one list of agents: where each keeps skills, MCP config and hooks, and what it supports |
+| `internal/connect/` | `dgm connect` / `disconnect`: skill, MCP and hooks for one agent, planned and applied together |
+| `internal/review/` | `dgm review`: reviews in the app, the hook adapters per agent, image attachments, the app's socket client, Orca delivery |
+| `internal/mcpserve/` | `dgm mcp`: the MCP server (review, search and doc tools) and `dgm mcp install` |
+| `internal/codereview/` | Code review: changes against the base branch, PR comments, snapshots of folders that aren't git repos |
+| `internal/jsonedit/` | Editing JSON config files while keeping their key order |
 | `internal/notion/` | `dgm notion`: sync state, diffs, API or `ntn` backends, databases, image uploads |
 | `internal/share/` | `dgm share`: gists via the GitHub API or `gh` |
 | `internal/skill/`, `skills/dogumentor/` | The bundled agent skill and `dgm skill` |
 | `internal/setup/` | `dgm init`, `dgm doctor`, `dgm new`, settings loading, moving an old mdv setup, the first-run docs folder and its `welcome.md` |
 | `internal/viewer/` | Terminal UI (Bubble Tea) |
 | `desktop/` | Desktop app (Wails v3, React, shadcn/ui) |
-| `contrib/claude-code/dogumentor-guard.sh` | Optional Claude Code hook that forces approval for agent writes |
+| `contrib/hooks/dogumentor-guard.sh` | Optional agent hook that forces approval for agent writes |
 | `install.sh`, `.goreleaser.yaml`, `.github/workflows/release.yml` | Install script and release pipeline |
 
 ## How the pieces fit

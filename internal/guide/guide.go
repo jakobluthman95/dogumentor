@@ -21,7 +21,7 @@ var guideFS fs.FS = guidefiles.FS
 // Order is the order topics are listed in, with a one-line description.
 var Order = []struct{ Name, Summary string }{
 	{"setup", "Installing, dgm init, checking and updating"},
-	{"agents", "The skill, the MCP server, Claude Code hooks and safety"},
+	{"agents", "Connecting agents, what each gets, the skill, the MCP server and safety"},
 	{"docs", "Viewing, the agent index, dgm find, templates, signals and impact"},
 	{"notion", "Publishing to Notion, databases, connecting Notion"},
 	{"sharing", "Secret links, connecting GitHub"},

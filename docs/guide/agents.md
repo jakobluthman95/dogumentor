@@ -1,108 +1,112 @@
 # 🤖 Agents
 
-Dogumentor is built for coding agents: they write findings, plans and summaries to the docs folder, search earlier docs before new work, and publish only after you approve. Three pieces connect an agent:
+Dogumentor works with any coding agent. Agents write findings, plans and summaries to the docs folder, search earlier docs before new work, send plans and code to you for review, and publish only after you approve.
 
-| Piece | What it gives the agent | Set up with |
-|---|---|---|
-| **The skill** | Where docs go, the format, and to ask before every write | `dgm skill install` |
-| **The MCP server** | Tools for reviews in the desktop app and doc search | `dgm mcp install --client <name>` |
-| **Safety rules** | Approval the agent can't skip | your agent's settings (below) |
+Connecting an agent sets up three things:
 
-Once they're set up, just talk to your agent: "write up these findings", "push that doc to Notion under the team page", "let me review the plan in Dogumentor".
+| Part | What it gives the agent |
+|---|---|
+| **Instructions** (the skill) | Where docs go, the format, and to ask before every write |
+| **Tools** (the MCP server) | Reviews in the desktop app, finding docs, and writing docs |
+| **Hooks**, where the agent has them | Plans open in the app by themselves, and reviews you send arrive in the agent by themselves |
+
+```sh
+dgm connect                # which agents are on this Mac, and how far each is connected
+dgm connect cursor         # shows every change, asks once, backs up files it edits
+dgm disconnect cursor      # removes them again
+```
+
+The desktop app's **Setup** page (and its first-run setup) does the same with a **Connect** button per agent.
+
+Then just talk to your agent: "write up these findings", "push that doc to Notion under the team page", "let me review the plan in Dogumentor".
+
+## What each agent gets
+
+Every agent with MCP can send plans, docs and code to the app, find docs and write docs. The last two columns are extras that depend on what the agent allows.
+
+| Agent | Instructions | Tools | Plans open in the app by themselves | Reviews arrive by themselves |
+|---|---|---|---|---|
+| Claude Code | `~/.claude/skills` (a link to the shared copy) | ✓ | ✓ per session, after `dgm review plans app` | ✓ with your next message |
+| Codex | shared | ✓ | – | ✓ with your next message (trust the new hooks once with `/hooks`) |
+| Cursor | shared | ✓ | – | when a new session starts |
+| Gemini CLI | shared | ✓ | ✓ | ✓ with your next message |
+| Antigravity | `~/.gemini/config/skills` (a link) | ✓ | – | ✓ with the agent's next step |
+| VS Code (Copilot) | `~/.copilot/skills` (a link) | ✓ | – | through tool results |
+| Devin Desktop (formerly Windsurf) | shared | ✓ | – | through tool results |
+| OMP | shared | ✓ | ✓ through a small extension | ✓ with your next message |
+| Zed, opencode | shared | config shown to add by hand | – | through tool results |
+| Claude Desktop | upload in its settings | ✓ | – | through tool results |
+
+- **"Shared"** is `~/.agents/skills/dogumentor`, the folder most agents read. Agents with their own folder get a link to it, so one update covers them all.
+- **"–" for plans:** the agent sends its plans with `review_plan` because the skill and the MCP server tell it to. That works, but it depends on the agent following instructions, while a hook can't be skipped.
+- **"Through tool results":** every Dogumentor tool result says when reviews are waiting, and the agent picks them up with `pending_reviews`.
+- **Plans in the app or in the agent:** for agents whose hook knows its session, choose per session with `dgm review plans app` (or `editor`). For the others, connecting turns it on for the agent, and `dgm review plans editor --agent <id>` turns it off.
+- **Another tool's plan hook** (for example Plannotator) is left in charge. `dgm connect <agent> --take-plan-hook`, or **Take over plans** in the app, lets Dogumentor handle plans instead.
 
 ## The skill
 
-The [dogumentor skill](https://github.com/jakobluthman95/dogumentor/blob/main/skills/dogumentor/SKILL.md) tells the agent to search earlier docs with `dgm find` before starting work, where docs go and how to name them, to start every doc with an agent index, the Notion-ready format, and to **always ask before any write**. It uses the open `SKILL.md` format and reads fine as plain Markdown.
+The [dogumentor skill](https://github.com/jakobluthman95/dogumentor/blob/main/skills/dogumentor/SKILL.md) tells the agent to search earlier docs before starting work, where docs go and how to name them, to start every doc with an agent index, the Notion-ready format, and to **always ask before any write**. It uses the open `SKILL.md` format and reads fine as plain Markdown.
 
 ```sh
-dgm skill install   # into ~/.claude/skills/dogumentor (--dir for another agent's skills folder)
-dgm skill diff      # compare the installed skill with this dgm version's
-dgm skill print     # print it, e.g. to paste into AGENTS.md
+dgm skill install                  # the shared copy, ~/.agents/skills/dogumentor
+dgm skill install --agent vscode   # also an agent that reads its own folder
+dgm skill diff                     # compare the installed skill with this dgm version's
+dgm skill print                    # print it, e.g. to paste into AGENTS.md
 ```
 
-- The skill is built into the dgm binary, so it always matches your dgm version. Run `dgm skill install` again after upgrading.
-- A skill you changed is never overwritten silently: `install` refuses and points you to `dgm skill diff`. `--force` replaces it.
-- **Several agents at once:** `pnpx skills add https://github.com/jakobluthman95/dogumentor --skill dogumentor --global` installs it into every agent the [skills CLI](https://github.com/vercel-labs/skills) finds. Update with `pnpx skills update`.
-- **By hand:** copy `skills/dogumentor` into the agent's skills folder, or reference it from your `AGENTS.md`.
+- The skill is built into dgm, so it always matches your version. `dgm connect` (or the app's **Update** button) updates it after an upgrade.
+- A skill you changed is never overwritten: Dogumentor shows the difference and leaves it, unless you pass `--force`.
 
 ## The MCP server
 
-`dgm mcp` is a local MCP server that the agent starts by itself. It gives the agent these tools:
+`dgm mcp` is a local MCP server the agent starts by itself. Its tools:
 
-- `review_doc`, `review_plan`, `wait_for_review`: open a doc or a plan in the desktop app and wait for your decision.
-- `review_code`: open the agent's code changes (compared with the base branch, like a pull request) for you to review line by line.
-- `pending_reviews`: pick up reviews you sent from the app.
-- `find_docs`, `read_doc`: search and read the docs folder (read-only).
+| Tool | Does |
+|---|---|
+| `review_doc`, `review_plan`, `review_code`, `wait_for_review` | Open a doc, a plan or the agent's code changes in the app and wait for your decision |
+| `pending_reviews` | Pick up reviews you sent from the app, with any images you attached |
+| `find_docs`, `read_doc`, `check_doc` | Search, read and check docs (read-only) |
+| `new_doc`, `update_doc` | Start a doc from its template, and update docs created through Dogumentor |
 
-It never writes to Notion or gists. It tells the agent to check for reviews at the start of a task and to get plans reviewed before starting work.
+- **Writing docs through the tools** means the agent doesn't need access to the docs folder.
+- `update_doc` refuses docs that weren't created through Dogumentor, since they may be someone else's. `dgm docs own <file>` lets agents update one of yours.
+- It never writes to Notion or gists.
 
-```sh
-dgm mcp install --client cursor     # shows the change, asks, backs up the old file
-dgm mcp config --client zed         # prints the config to add by hand
-```
+`dgm mcp install --client <agent>` sets up only the tools, and `dgm mcp config` prints the config to add by hand.
 
-`--client` takes `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex`, `gemini`, `windsurf` and `omp`. For `zed`, `opencode` and `other` it prints the config instead, because their files can't be edited safely. The desktop app's **Setup** page has the same buttons.
-
-Agents without MCP can do the same from a shell: `dgm review <doc>`, `dgm review plan <file>`, `dgm review inbox` and `dgm find`.
-
-## What works with which agent
-
-Every feature works with any agent; the agent-specific parts make it stronger, never required.
-
-| Feature | Any MCP agent | Any agent with a shell | Claude Code + Dogumentor hooks | Agent in an Orca terminal |
-|---|---|---|---|---|
-| Review a doc on request | `review_doc` | `dgm review <doc>` | same | same |
-| Code review | `review_code` | `dgm review code` | same | same |
-| Plan review | `review_plan` (the agent follows instructions) | `dgm review plan <file>` | enforced: every finished plan opens in Dogumentor | same as its agent |
-| Reviews you start in the app | fetched with `pending_reviews` | fetched with `dgm review inbox` | delivered with your next message | delivered at once |
-| Doc search | `find_docs`, `read_doc` | `dgm find` | same | same |
-
-### Claude Code hooks (optional)
-
-Two hooks make reviews stricter in Claude Code. Add them to `~/.claude/settings.json`:
-
-```json
-"PermissionRequest": [{ "matcher": "ExitPlanMode", "hooks": [{ "type": "command", "command": "dgm review hook plan 2>/dev/null || true", "timeout": 86400 }] }],
-"UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "dgm review hook prompt 2>/dev/null || true", "timeout": 10 }] }]
-```
-
-- After `dgm review plans app` in a session, every finished plan opens in the app. **Approve** lets Claude Code start; **Request changes** sends it back. From a terminal outside Claude Code, add `--session <id>`.
-- Reviews sent from the app to a Claude Code session arrive with your next message there.
-- Both hooks do nothing for sessions that didn't choose the app, or when the app isn't reachable.
+Agents without MCP can do the same from a shell: `dgm review <doc>`, `dgm review plan <file>`, `dgm review code`, `dgm review inbox`, `dgm new` and `dgm find`.
 
 ### Orca
 
-Agents running in Orca use their own MCP config, so the MCP server works there as is. The app also lists agents in Orca *terminals* under **Send to** and delivers reviews to them at once. Orca's chat agents can't be messaged from outside; they pick reviews up with `pending_reviews`.
+Agents running in Orca use their own MCP config, so everything above works there as is. The app also lists agents in Orca *terminals* under **Send to** and delivers reviews to them at once.
 
 ## Safety
 
-The skill tells the agent to ask before every write, but that's an instruction, not a guarantee. The `[y/N]` prompt doesn't help either, because agents have no terminal and must pass `--yes`. Make your agent harness ask you instead.
+The skill tells the agent to ask before every write, but that's an instruction, not a guarantee. The `[y/N]` prompt doesn't help either, because agents have no terminal and must pass `--yes`. Make your agent ask you instead.
 
 | The agent may | Approval |
 |---|---|
-| Write and update docs in the docs folder | Your normal doc rules |
+| Write and update docs it created | Your normal doc rules |
 | Run read-only commands (`status`, `diff`, `schema`, `info`, `find`, `check`, `doctor`…) | None |
 | Create pages, or update pages and gists Dogumentor created | **Required** |
 | Touch anything Dogumentor didn't create, call `ntn` / `gh gist` directly, or edit `.notion.json` / `.share.json` | Never |
 
-**Claude Code:** add this to `~/.claude/settings.json`, merging with any `permissions` you have:
+**Ask before these commands:** `dgm … --yes`, `dgm notion push`, `dgm share rm`, `ntn` and `gh gist`. How depends on the agent:
 
-```json
-{
-  "permissions": {
-    "ask": ["Bash(dgm *--yes*)", "Bash(dgm notion push *)", "Bash(dgm share rm *)", "Bash(ntn *)", "Bash(gh gist *)"]
-  }
-}
-```
+| Agent | Where |
+|---|---|
+| Claude Code | `~/.claude/settings.json`: `"permissions": { "ask": ["Bash(dgm *--yes*)", "Bash(dgm notion push *)", "Bash(dgm share rm *)", "Bash(ntn *)", "Bash(gh gist *)"] }` |
+| Codex | its approval policy (`approval_policy` in `~/.codex/config.toml`) |
+| Cursor | its command allowlist; leave these commands off it |
+| Others | their "ask before running commands" setting |
 
-Permission rules match how a command is written, so `./dgm …` or `cd x && dgm …` can slip past them. For a guard that catches those too, add the [Dogumentor-guard hook](https://github.com/jakobluthman95/dogumentor/blob/main/contrib/claude-code/dogumentor-guard.sh) (needs `jq`):
+Rules like these match how a command is written, so `./dgm …` or `cd x && dgm …` can slip past them. The [Dogumentor guard](https://github.com/jakobluthman95/dogumentor/blob/main/contrib/hooks/dogumentor-guard.sh) catches those too (needs `jq`). It answers in Claude Code's format by default and in Cursor's with the argument `cursor`:
 
 ```sh
-mkdir -p ~/.claude/hooks && curl -fsSL https://raw.githubusercontent.com/jakobluthman95/dogumentor/main/contrib/claude-code/dogumentor-guard.sh -o ~/.claude/hooks/dogumentor-guard.sh && chmod +x ~/.claude/hooks/dogumentor-guard.sh
+mkdir -p ~/.config/dogumentor/hooks && curl -fsSL https://raw.githubusercontent.com/jakobluthman95/dogumentor/main/contrib/hooks/dogumentor-guard.sh -o ~/.config/dogumentor/hooks/dogumentor-guard.sh && chmod +x ~/.config/dogumentor/hooks/dogumentor-guard.sh
 ```
 
-```json
-{ "hooks": { "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "~/.claude/hooks/dogumentor-guard.sh" }] }] } }
-```
-
-**Other agents:** use their equivalent, for example a command allowlist or an "ask before running" rule for the same commands.
+| Agent | Register it as |
+|---|---|
+| Claude Code | `~/.claude/settings.json`: `{ "hooks": { "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "~/.config/dogumentor/hooks/dogumentor-guard.sh" }] }] } }` |
+| Cursor | `~/.cursor/hooks.json`: `{ "version": 1, "hooks": { "beforeShellExecution": [{ "command": "~/.config/dogumentor/hooks/dogumentor-guard.sh cursor" }] } }` |
