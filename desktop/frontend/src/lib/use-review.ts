@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Clipboard } from "@wailsio/runtime";
-import { Decision, errorMessage, ReviewService, type Comment, type Review, type SubmitResult } from "@/lib/api";
+import { Decision, errorMessage, ReviewService, type Attachment, type Comment, type Review, type SubmitResult } from "@/lib/api";
 
 export function useReview(review: Review | null) {
   const [comments, setComments] = useState<Comment[]>([]);
@@ -33,7 +33,7 @@ export function useReview(review: Review | null) {
     }, 300);
   }
 
-  function add(c: { quote: string; section: string; body: string }) {
+  function add(c: { quote: string; section: string; body: string; attachments?: Attachment[] }) {
     const comment = { id: crypto.randomUUID(), ...c };
     change([...comments, comment], note);
     setActiveId(comment.id);

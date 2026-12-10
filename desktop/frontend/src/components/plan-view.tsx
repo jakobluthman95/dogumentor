@@ -1,6 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { History, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { relativeTime } from "@/lib/format";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ReviewableProse } from "@/components/reviewable-prose";
@@ -17,9 +21,42 @@ export function PlanView({ plan }: { plan: Review }) {
   const [prevReview, setPrevReview] = useState<Review | null>(null);
   const [tab, setTab] = useState<"plan" | "changes">("plan");
   const [focus, setFocus] = useState<{ quote: string; n: number } | undefined>(undefined);
+  const [rounds, setRounds] = useState<Review[]>([]);
+  const [compareId, setCompareId] = useState<string | null>(null);
+  const [earlier, setEarlier] = useState<Review[] | null>(null);
   const r = useReview(plan);
   const open = plan.decision === Decision.Open;
   const prevRound = Math.max((plan.round ?? 2) - 1, 1);
+  const compare = rounds.find((x) => x.id === compareId) ?? null;
+  const compareRound = compare?.round ?? prevRound;
+  const compareContent = compare ? compare.content : plan.previous;
+
+  useEffect(() => {
+    setCompareId(null);
+    ReviewService.Rounds(plan.id)
+      .then((list) => setRounds((list ?? []).filter((x): x is Review => !!x)))
+      .catch(() => setRounds([]));
+  }, [plan.id, plan.previousId]);
+
+  async function showEarlier() {
+    try {
+      const list = ((await ReviewService.Earlier(plan.id)) ?? []).filter((x): x is Review => !!x);
+      if (list.length === 0) toast.info("No earlier plans from this folder in the last week.");
+      else setEarlier(list);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
+
+  async function link(prev: Review) {
+    try {
+      await ReviewService.LinkPrevious(plan.id, prev.id);
+      setEarlier(null);
+      toast.success(`Linked as round ${(prev.round ?? 1) + 1}`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
 
   useEffect(() => {
     setTab("plan");
@@ -62,22 +99,53 @@ export function PlanView({ plan }: { plan: Review }) {
   return (
     <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
       <ResizablePanel id="plan" minSize="40" className="flex min-w-0 flex-col">
-        {plan.previous && (
-          <div className="flex items-center border-b px-4 py-2">
+        {plan.previous ? (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
             <Tabs value={tab} onValueChange={(v) => setTab(v as "plan" | "changes")}>
               <TabsList>
                 <TabsTrigger value="plan">Plan</TabsTrigger>
-                <TabsTrigger value="changes">Side by side with round {prevRound}</TabsTrigger>
+                <TabsTrigger value="changes">Side by side with round {compareRound}</TabsTrigger>
               </TabsList>
             </Tabs>
+            {rounds.length > 2 && (
+              <Select
+                value={compareId ?? plan.previousId ?? ""}
+                onValueChange={(v) => {
+                  setCompareId(v);
+                  setTab("changes");
+                }}
+              >
+                <SelectTrigger size="sm" className="ml-auto w-auto">
+                  <SelectValue placeholder="Rounds" />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {rounds.slice(0, -1).map((x) => (
+                    <SelectItem key={x.id} value={x.id}>
+                      Round {x.round ?? 1} · {roundSummary(x)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
+        ) : (
+          (plan.round ?? 1) <= 1 && (
+            <div className="text-muted-foreground flex items-center gap-2 border-b px-4 py-1.5 text-xs">
+              Round 1
+              <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs" onClick={showEarlier}>
+                <History />
+                Compare with an earlier plan…
+              </Button>
+            </div>
+          )
         )}
-        {tab === "changes" && plan.previous ? (
+        {tab === "changes" && compareContent ? (
           <Suspense fallback={<Spinner />}>
             <MarkdownDiff
-              original={plan.previous}
+              key={compareId ?? "prev"}
+              original={compareContent}
               modified={plan.content}
-              originalLabel={`Round ${prevRound}`}
+              originalLabel={`Round ${compareRound}`}
               modifiedLabel={`Round ${plan.round}`}
             />
           </Suspense>
@@ -88,6 +156,7 @@ export function PlanView({ plan }: { plan: Review }) {
             comments={r.comments}
             activeId={r.activeId}
             onAdd={r.add}
+            reviewId={plan.id}
             onSelectComment={r.setActiveId}
             onMissing={r.onMissing}
             baseline={plan.previous ? prevHtml : undefined}
@@ -121,8 +190,47 @@ export function PlanView({ plan }: { plan: Review }) {
           onClose={() => {}}
         />
       </ResizablePanel>
+      <Dialog open={!!earlier} onOpenChange={(o) => !o && setEarlier(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Compare with an earlier plan</DialogTitle>
+            <DialogDescription>
+              Pick the plan this one revises. It becomes the round before, so you see what changed since.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="grid max-h-80 gap-1.5 overflow-y-auto">
+            {(earlier ?? []).map((x) => (
+              <li key={x.id}>
+                <button
+                  type="button"
+                  onClick={() => link(x)}
+                  className="hover:bg-accent grid w-full min-w-0 gap-0.5 rounded-md border px-3 py-2 text-left text-sm"
+                >
+                  <span className="truncate font-medium">{x.title}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {agentLabel(x)} · {relativeTime(x.created)} · {roundSummary(x)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
     </ResizablePanelGroup>
   );
+}
+
+function roundSummary(x: Review) {
+  const n = x.comments?.length ?? 0;
+  const what =
+    x.decision === Decision.Approved
+      ? "approved"
+      : x.decision === Decision.Changes
+        ? "changes requested"
+        : x.decision === Decision.Dismissed
+          ? "closed"
+          : "open";
+  return `${what}${n ? `, ${n} ${n === 1 ? "comment" : "comments"}` : ""}`;
 }
 
 function Spinner() {

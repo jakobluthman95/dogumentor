@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { CodeReviewService, errorMessage } from "@/lib/api";
 
-/** Asks for a folder; adds it if it's a repo, or lets you tick the repos inside it. */
+/** Asks for a folder; adds it if it's a repo or a plain project folder, or lets you tick the repos inside it. */
 export function useAddRepo(onAdded: () => void) {
   const [found, setFound] = useState<{ folder: string; repos: string[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -24,11 +24,7 @@ export function useAddRepo(onAdded: () => void) {
       const folder = await CodeReviewService.PickFolder();
       if (!folder) return;
       const repos = (await CodeReviewService.FindRepos(folder)) ?? [];
-      if (repos.length === 0) {
-        toast.info("No git repos found there (looked two levels down).");
-        return;
-      }
-      if (repos.length === 1 && repos[0] === folder) {
+      if (repos.length === 0 || (repos.length === 1 && repos[0] === folder)) {
         await add([folder]);
         return;
       }
@@ -43,7 +39,7 @@ export function useAddRepo(onAdded: () => void) {
     setBusy(true);
     try {
       await CodeReviewService.AddRepos(paths);
-      toast.success(paths.length === 1 ? "Repo added" : `${paths.length} repos added`);
+      toast.success(paths.length === 1 ? "Added" : `${paths.length} added`);
       setFound(null);
       onAdded();
     } catch (err) {
@@ -58,7 +54,10 @@ export function useAddRepo(onAdded: () => void) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add repos</DialogTitle>
-          <DialogDescription>Git repos found in {found?.folder}. Tick the ones to review.</DialogDescription>
+          <DialogDescription>
+            Git repos found in {found?.folder}. Tick the ones to review, or add the folder itself to review it without
+            git.
+          </DialogDescription>
         </DialogHeader>
         <ul className="grid max-h-80 gap-1.5 overflow-y-auto">
           {found?.repos.map((r) => (
@@ -84,6 +83,9 @@ export function useAddRepo(onAdded: () => void) {
         <DialogFooter>
           <Button variant="ghost" onClick={() => setFound(null)}>
             Cancel
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={() => found && add([found.folder])}>
+            Add {found?.folder.split("/").pop()} itself
           </Button>
           <Button disabled={picked.size === 0 || busy} onClick={() => add([...picked])}>
             {busy && <Loader2 className="animate-spin" />}

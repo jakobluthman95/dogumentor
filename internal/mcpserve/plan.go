@@ -7,9 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
+	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 	"github.com/jakobluthman95/dogumentor/internal/gitx"
+	"github.com/jakobluthman95/dogumentor/internal/jsonedit"
 	"github.com/jakobluthman95/dogumentor/internal/term"
 )
 
@@ -35,6 +38,7 @@ type InstallPlan struct {
 	oldHash      string
 	replace      bool
 	removeLegacy bool
+	remove       bool
 }
 
 // PlanInstall works out how to add Dogumentor to a client, without writing.
@@ -49,7 +53,7 @@ func PlanInstall(name, exe, home string, force bool) (*InstallPlan, error) {
 		p.Kind = PlanManual
 		p.Note = "Dogumentor can't edit " + c.label + "'s config safely; add it by hand."
 		return p, nil
-	case c.name == "claude-code":
+	case c.kind == agents.MCPCommand:
 		return planClaudeCode(p, exe, force)
 	}
 	p.Path = c.file(home)
@@ -62,7 +66,7 @@ func PlanInstall(name, exe, home string, force bool) (*InstallPlan, error) {
 	}
 	var updated []byte
 	var changed bool
-	if c.name == "codex" {
+	if c.kind == agents.MCPTOML {
 		updated, changed, err = appendCodex(old, exe)
 	} else {
 		updated, changed, err = setServer(old, c.section, c.entry(exe), force)
@@ -144,6 +148,9 @@ func ApplyInstall(p *InstallPlan) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %s", err, bytes.TrimSpace(out))
 		}
+		if p.remove {
+			return "Removed Dogumentor from " + p.Label + ".", nil
+		}
 		return "Added Dogumentor to " + p.Label + ". Start a new session to load it.", nil
 	}
 	cur, err := os.ReadFile(p.Path)
@@ -157,6 +164,9 @@ func ApplyInstall(p *InstallPlan) (string, error) {
 		return "", err
 	}
 	msg := "Added Dogumentor to " + p.Label + ". Restart it (or start a new session) to load it."
+	if p.remove {
+		msg = "Removed Dogumentor from " + p.Label + "."
+	}
 	if p.old != nil {
 		if err := os.WriteFile(p.Path+".dogumentor-backup", p.old, 0o600); err != nil {
 			return "", err
@@ -218,7 +228,7 @@ type ClientStatus struct {
 // Statuses lists every client and whether it already starts this Dogumentor.
 func Statuses(exe, home string) []ClientStatus {
 	var out []ClientStatus
-	for _, c := range clients {
+	for _, c := range allClients() {
 		st := ClientStatus{Name: c.name, Label: c.label, Manual: c.print != nil}
 		if !st.Manual {
 			if p, err := PlanInstall(c.name, exe, home, false); err == nil {
@@ -241,3 +251,95 @@ func shellJoin(args []string) string {
 	}
 	return b.String()
 }
+
+// PlanUninstall works out how to remove Dogumentor from a client's MCP
+// config, without writing. Other servers are left as they are.
+func PlanUninstall(name, home string) (*InstallPlan, error) {
+	c, err := findClient(name)
+	if err != nil {
+		return nil, err
+	}
+	p := &InstallPlan{Client: c.name, Label: c.label, remove: true}
+	switch c.kind {
+	case agents.MCPManual:
+		p.Kind, p.Note = PlanManual, "Remove the "+ServerKey+" server from "+c.label+"'s settings by hand."
+		return p, nil
+	case agents.MCPCommand:
+		claude, err := exec.LookPath("claude")
+		if err != nil || exec.Command(claude, "mcp", "get", ServerKey).Run() != nil {
+			p.Kind, p.Note = PlanUpToDate, c.label+" doesn't start Dogumentor."
+			return p, nil
+		}
+		p.Kind, p.Command = PlanCommand, []string{claude, "mcp", "remove", "--scope", "user", ServerKey}
+		return p, nil
+	}
+	p.Path = c.file(home)
+	old, err := os.ReadFile(p.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		p.Kind, p.Note = PlanUpToDate, c.label+" doesn't start Dogumentor."
+		return p, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var updated []byte
+	changed := false
+	if c.kind == agents.MCPTOML {
+		updated, changed = removeTOMLTable(old, "[mcp_servers."+ServerKey+"]")
+	} else {
+		top, perr := jsonedit.Parse(old)
+		if perr != nil {
+			p.Kind, p.Note = PlanManual, term.Tildify(p.Path)+" isn't plain JSON; remove the "+ServerKey+" server by hand."
+			return p, nil
+		}
+		if servers, serr := jsonedit.Parse(top.Get(c.section)); serr == nil && servers.Remove(ServerKey) {
+			top.Set(c.section, servers.Marshal())
+			updated, err = jsonedit.Indent(top.Marshal())
+			if err != nil {
+				return nil, err
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		p.Kind, p.Note = PlanUpToDate, c.label+" doesn't start Dogumentor."
+		return p, nil
+	}
+	diff, err := gitx.Diff("current", "new", filepath.Base(p.Path), old, updated)
+	if err != nil {
+		return nil, err
+	}
+	p.Kind, p.Diff, p.old, p.new, p.oldHash = PlanFile, diff, old, updated, docs.HashBytes(old)
+	p.Note = "Remove Dogumentor from " + term.Tildify(p.Path)
+	return p, nil
+}
+
+func removeTOMLTable(old []byte, header string) ([]byte, bool) {
+	lines := strings.Split(string(old), "\n")
+	var out []string
+	skipping, changed := false, false
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if t == header {
+			skipping, changed = true, true
+			continue
+		}
+		if skipping && strings.HasPrefix(t, "[") {
+			skipping = false
+		}
+		if !skipping {
+			out = append(out, l)
+		}
+	}
+	s := strings.Join(out, "\n")
+	for strings.Contains(s, "\n\n\n") {
+		s = strings.ReplaceAll(s, "\n\n\n", "\n\n")
+	}
+	return []byte(s), changed
+}
+
+// Changes reports whether applying the plan would change anything.
+func (p *InstallPlan) Changes() bool { return p.Kind == PlanFile || p.Kind == PlanCommand }
+
+// NewContent is the file content a file plan would write.
+func (p *InstallPlan) NewContent() []byte { return p.new }

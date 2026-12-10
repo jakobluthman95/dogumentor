@@ -5,7 +5,7 @@ This folder is where your docs live: findings, plans and summaries, written by y
 ## Next steps
 
 1. **Check your setup:** run `dgm doctor` in a terminal, or open **Setup** in the desktop app.
-2. **Connect your agent:** `dgm skill install`, and optionally `dgm mcp install --client <your agent>`. The app's **Setup** page does this with one click.
+2. **Connect your agent:** `dgm connect <your agent>`. The app's **Setup** page does this with one click.
 3. **Ask your agent** to write something down: "write up these findings in Dogumentor".
 
 ## Getting around

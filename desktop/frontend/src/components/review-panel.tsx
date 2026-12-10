@@ -9,7 +9,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Decision, Kind, Origin, type Comment, type Review, type Target } from "@/lib/api";
+import { Decision, Kind, Origin, type Attachment, type Comment, type Review, type Target } from "@/lib/api";
+import { CommentEditor, ImageThumb } from "@/components/comment-editor";
 import { cn } from "@/lib/utils";
 import { LearnMore } from "@/components/learn-more";
 
@@ -45,9 +46,9 @@ export function ReviewPanel(props: Props) {
   const hasFeedback = comments.length > 0 || note.trim() !== "";
   const chosen = targets.find((t) => (t.id || anyAgent) === target);
 
-  function edit(id: string, body: string) {
+  function edit(id: string, body: string, attachments: Attachment[]) {
     props.onChange(
-      comments.map((c) => (c.id === id ? { ...c, body } : c)),
+      comments.map((c) => (c.id === id ? { ...c, body, attachments } : c)),
       note,
     );
   }
@@ -79,7 +80,7 @@ export function ReviewPanel(props: Props) {
         </p>
       )}
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
         {comments.length === 0 ? (
           <Empty className="py-10">
             <EmptyHeader>
@@ -96,17 +97,18 @@ export function ReviewPanel(props: Props) {
             </EmptyHeader>
           </Empty>
         ) : (
-          <ol className="grid gap-2 p-3">
+          <ol className="grid min-w-0 grid-cols-1 gap-2 p-3">
             {comments.map((c, i) => (
               <CommentCard
                 key={c.id}
                 n={i + 1}
                 comment={c}
+                reviewId={review.id}
                 active={activeId === c.id}
                 missing={missing.includes(c.id)}
                 editable={open}
                 onSelect={() => props.onSelect(activeId === c.id ? null : c.id)}
-                onEdit={(body) => edit(c.id, body)}
+                onEdit={(body, images) => edit(c.id, body, images)}
                 onRemove={() => remove(c.id)}
               />
             ))}
@@ -130,7 +132,7 @@ export function ReviewPanel(props: Props) {
           />
         </div>
 
-        {open && isPlan && (
+        {open && isPlan && review.modes && (
           <RadioGroup value={mode} onValueChange={setMode} className="gap-2">
             <Label className="text-muted-foreground text-xs font-normal">After approval</Label>
             <div className="flex items-center gap-2">
@@ -145,7 +147,7 @@ export function ReviewPanel(props: Props) {
                 Accept edits automatically
               </Label>
             </div>
-            <p className="text-muted-foreground text-xs">Applies where the agent supports it (Claude Code).</p>
+            <p className="text-muted-foreground text-xs">{agentLabel(review)} switches to this mode when you approve.</p>
           </RadioGroup>
         )}
 
@@ -248,7 +250,7 @@ function PreviousComments({ previous, onFocusQuote }: { previous: PreviousRound;
                 disabled={!found}
                 onClick={() => onFocusQuote?.(comment.quote)}
                 className={cn(
-                  "grid w-full gap-1 rounded-lg border p-2.5 text-left text-sm",
+                  "grid w-full min-w-0 gap-1 rounded-lg border p-2.5 text-left text-sm",
                   found ? "hover:bg-accent/50" : "opacity-80",
                 )}
               >
@@ -258,8 +260,10 @@ function PreviousComments({ previous, onFocusQuote }: { previous: PreviousRound;
                     {found ? "Unchanged" : "Text changed"}
                   </Badge>
                 </span>
-                <span className="text-muted-foreground line-clamp-2 border-l-2 pl-2 text-xs italic">{comment.quote}</span>
-                <span className="whitespace-pre-wrap">{comment.body}</span>
+                <span className="text-muted-foreground line-clamp-2 border-l-2 pl-2 text-xs italic [overflow-wrap:anywhere]">
+                  {comment.quote}
+                </span>
+                <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.body}</span>
               </button>
             </li>
           ))}
@@ -272,6 +276,7 @@ function PreviousComments({ previous, onFocusQuote }: { previous: PreviousRound;
 function CommentCard({
   n,
   comment,
+  reviewId,
   active,
   missing,
   editable,
@@ -281,24 +286,26 @@ function CommentCard({
 }: {
   n: number;
   comment: Comment;
+  reviewId: string;
   active: boolean;
   missing: boolean;
   editable: boolean;
   onSelect: () => void;
-  onEdit: (body: string) => void;
+  onEdit: (body: string, attachments: Attachment[]) => void;
   onRemove: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(comment.body);
+  const [images, setImages] = useState<Attachment[]>(comment.attachments ?? []);
 
   return (
     <li
       className={cn(
-        "grid gap-2 rounded-lg border p-3 text-sm transition-colors",
-        active ? "border-amber-400 bg-amber-50/60 dark:border-amber-500/60 dark:bg-amber-500/10" : "hover:bg-accent/50",
+        "grid min-w-0 gap-2 rounded-lg border p-3 text-sm transition-colors",
+        active ? "border-highlight bg-highlight/10" : "hover:bg-accent/50",
       )}
     >
-      <button type="button" onClick={onSelect} className="grid gap-1 text-left">
+      <button type="button" onClick={onSelect} className="grid min-w-0 gap-1 text-left">
         <span className="text-muted-foreground flex items-center gap-2 text-xs">
           <span className="font-medium">#{n}</span>
           {comment.section && <span className="truncate">{comment.section}</span>}
@@ -308,17 +315,37 @@ function CommentCard({
             </Badge>
           )}
         </span>
-        <span className="text-muted-foreground line-clamp-3 border-l-2 pl-2 text-xs italic">{comment.quote}</span>
+        {comment.file ? (
+          <pre className="bg-muted text-muted-foreground max-h-24 max-w-full overflow-auto rounded px-2 py-1 font-mono text-xs">
+            {comment.code || comment.quote}
+          </pre>
+        ) : (
+          <span className="text-muted-foreground line-clamp-3 border-l-2 pl-2 text-xs italic [overflow-wrap:anywhere]">
+            {comment.quote}
+          </span>
+        )}
       </button>
       {editing ? (
-        <div className="grid gap-2">
-          <Textarea autoFocus rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+        <div className="grid min-w-0 gap-2">
+          <CommentEditor
+            autoFocus
+            reviewId={reviewId}
+            value={body}
+            onChange={setBody}
+            images={images}
+            onImages={setImages}
+            onSubmit={() => {
+              onEdit(body.trim(), images);
+              setEditing(false);
+            }}
+          />
           <div className="flex justify-end gap-2">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setBody(comment.body);
+                setImages(comment.attachments ?? []);
                 setEditing(false);
               }}
             >
@@ -328,7 +355,7 @@ function CommentCard({
               size="sm"
               disabled={!body.trim()}
               onClick={() => {
-                onEdit(body.trim());
+                onEdit(body.trim(), images);
                 setEditing(false);
               }}
             >
@@ -337,8 +364,17 @@ function CommentCard({
           </div>
         </div>
       ) : (
-        <div className="flex items-start gap-1">
-          <p className="flex-1 whitespace-pre-wrap">{comment.body}</p>
+        <div className="flex min-w-0 items-start gap-1">
+          <div className="grid min-w-0 flex-1 gap-2">
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.body}</p>
+            {(comment.attachments ?? []).length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {(comment.attachments ?? []).map((a) => (
+                  <ImageThumb key={a.file} reviewId={reviewId} image={a} />
+                ))}
+              </div>
+            )}
+          </div>
           {editable && (
             <>
               <Button variant="ghost" size="icon-xs" onClick={() => setEditing(true)} aria-label="Edit comment">

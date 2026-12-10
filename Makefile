@@ -2,7 +2,7 @@ BIN ?= $(HOME)/.local/bin/dgm
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build install desktop desktop-dev desktop-app desktop-install
+.PHONY: build install desktop desktop-dev desktop-app desktop-install bundle-cli
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o dgm .
@@ -25,6 +25,19 @@ desktop-dev:
 # bundle id (or point DGM_DESKTOP_APP at it).
 desktop-app:
 	cd desktop && PATH="$(HOME)/go/bin:$$PATH" wails3 task darwin:package
+	$(MAKE) bundle-cli APP=desktop/bin/Dogumentor.app
+
+# The app carries dgm, so its first-run setup can install the command
+# without a separate download. Universal (Apple silicon + Intel).
+APP ?= desktop/bin/Dogumentor.app
+bundle-cli:
+	mkdir -p "$(APP)/Contents/Resources/bin"
+	GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o /tmp/dgm-arm64 .
+	GOOS=darwin GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o /tmp/dgm-amd64 .
+	lipo -create -output "$(APP)/Contents/Resources/bin/dgm" /tmp/dgm-arm64 /tmp/dgm-amd64
+	rm -f /tmp/dgm-arm64 /tmp/dgm-amd64
+	codesign --force --sign - "$(APP)/Contents/Resources/bin/dgm"
+	codesign --force --deep --sign - "$(APP)"
 
 APP_DIR ?= $(HOME)/Applications
 

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDown, ChevronUp, MessageSquarePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
-import type { Comment } from "@/lib/api";
+import type { Attachment, Comment } from "@/lib/api";
+import { CommentEditor } from "@/components/comment-editor";
+import { ImageViewer, type ViewerImage } from "@/components/image-viewer";
 import { findQuote, indexText, sectionOf } from "@/lib/quotes";
 import { useChangeHighlights } from "@/lib/use-change-highlights";
 
@@ -15,7 +16,8 @@ type Props = {
   reviewing?: boolean;
   comments?: Comment[];
   activeId?: string | null;
-  onAdd?: (c: { quote: string; section: string; body: string }) => void;
+  onAdd?: (c: { quote: string; section: string; body: string; attachments?: Attachment[] }) => void;
+  reviewId?: string;
   onSelectComment?: (id: string) => void;
   onMissing?: (ids: string[]) => void;
   baseline?: string;
@@ -37,6 +39,7 @@ export function ReviewableProse({
   baseline,
   baselineLabel,
   focusQuote,
+  reviewId,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
@@ -44,6 +47,8 @@ export function ReviewableProse({
   const [selected, setSelected] = useState<Selected | null>(null);
   const [writing, setWriting] = useState(false);
   const [body, setBody] = useState("");
+  const [images, setImages] = useState<Attachment[]>([]);
+  const [zoomed, setZoomed] = useState<ViewerImage | null>(null);
   const missingKey = useRef("");
   const [showChanges, setShowChanges] = useState(true);
   const [changeAt, setChangeAt] = useState(-1);
@@ -146,6 +151,7 @@ export function ReviewableProse({
     setSelected(null);
     setWriting(false);
     setBody("");
+    setImages([]);
   }
 
   function onMouseUp() {
@@ -173,6 +179,12 @@ export function ReviewableProse({
   }
 
   function onArticleClick(e: MouseEvent<HTMLDivElement>) {
+    const img = (e.target as HTMLElement).closest("img");
+    if (img && (e.altKey || !img.closest("a"))) {
+      e.preventDefault();
+      setZoomed({ src: img.currentSrc || img.src, alt: img.alt });
+      return;
+    }
     if (reviewing && supportsHighlights && onSelectComment) {
       const hit = commentAt(e.clientX, e.clientY);
       if (hit) {
@@ -195,7 +207,8 @@ export function ReviewableProse({
 
   function add() {
     if (!selected || !body.trim()) return;
-    onAdd?.({ quote: selected.quote, section: selected.section, body: body.trim() });
+    onAdd?.({ quote: selected.quote, section: selected.section, body: body.trim(), attachments: images });
+    setImages([]);
     window.getSelection()?.removeAllRanges();
     cancel();
   }
@@ -257,16 +270,16 @@ export function ReviewableProse({
           style={{ top: selected.top, left: selected.left }}
         >
           <p className="text-muted-foreground line-clamp-2 border-l-2 pl-2 text-xs italic">{selected.quote}</p>
-          <Textarea
+          <CommentEditor
             autoFocus
-            rows={3}
-            placeholder="What should change?"
+            reviewId={reviewId}
+            placeholder="What should change? Paste images here too."
             value={body}
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") cancel();
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) add();
-            }}
+            onChange={setBody}
+            images={images}
+            onImages={setImages}
+            onSubmit={add}
+            onCancel={cancel}
           />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={cancel}>
@@ -278,6 +291,7 @@ export function ReviewableProse({
           </div>
         </div>
       )}
+      <ImageViewer image={zoomed} onClose={() => setZoomed(null)} />
     </div>
   );
 }

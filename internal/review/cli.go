@@ -1,7 +1,6 @@
 package review
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 )
@@ -22,16 +22,21 @@ const usage = `Usage:
                                  the decision and feedback
   dgm review code [--repo <dir>] [--base <ref>]
                                  open the changes in a repo (against its base branch)
-                                 for code review and wait; prints the feedback
+                                 for code review and wait; prints the feedback. A folder
+                                 that isn't a git repo is compared with its snapshot
+  dgm review code --snapshot [--repo <dir>]
+                                 save a plain folder's files as that snapshot
   dgm review inbox               print reviews sent from the app and mark them delivered
   dgm review show <id>           print one review's feedback (read-only)
   dgm review status              show whether the app runs and how many reviews wait
 
-Claude Code only:
-  dgm review plans <app|editor> [--session <id>]
-                                 where this session shows its plans; outside a Claude
-                                 Code command, pass the session ID with --session
-  dgm review hook <plan|prompt>  hook entry points (read hook JSON on stdin)
+Agents with Dogumentor's hooks (dgm connect <agent> sets them up):
+  dgm review plans <app|editor> [--agent <id>] [--session <id>]
+                                 where plans show: for this session when the agent
+                                 tells commands its session, else for the agent
+  dgm review hook <plan|prompt|session> [--agent <id>]
+                                 hook entry points (read the agent's hook JSON on stdin;
+                                 without --agent, hooks set up before agents were named)
 
 Agents with MCP use dgm mcp instead (see dgm mcp --help).`
 
@@ -60,16 +65,15 @@ func Run(dir string, args []string) error {
 		}
 		return planCmd(dir, args[1])
 	case "hook":
-		if len(args) != 2 {
-			return errors.New("usage: dgm review hook <plan|prompt>")
+		fs := flag.NewFlagSet("review hook", flag.ContinueOnError)
+		agent := fs.String("agent", "claude-code", "the agent calling the hook")
+		if len(args) < 2 {
+			return errors.New("usage: dgm review hook <plan|prompt|session> [--agent <id>]")
 		}
-		switch args[1] {
-		case "plan":
-			return PlanHook(dir, os.Stdin, os.Stdout)
-		case "prompt":
-			return PromptHook(dir, os.Stdin, os.Stdout, time.Now())
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
 		}
-		return fmt.Errorf("unknown hook %q", args[1])
+		return RunHook(dir, *agent, args[1], os.Stdin, os.Stdout, time.Now())
 	}
 	if len(args) != 1 {
 		return errors.New("usage: dgm review <doc>")
@@ -77,33 +81,10 @@ func Run(dir string, args []string) error {
 	return docCmd(dir, args[0])
 }
 
-// ClaudeCodeLabel names Claude Code and the app it runs in, from the
-// CLAUDE_CODE_ENTRYPOINT it sets for commands and hooks.
-func ClaudeCodeLabel() string {
-	switch ep := os.Getenv("CLAUDE_CODE_ENTRYPOINT"); {
-	case ep == "claude-vscode":
-		return "Claude Code (VS Code)"
-	case ep == "cli":
-		return "Claude Code (terminal)"
-	case strings.Contains(ep, "desktop"):
-		return "Claude Code (desktop app)"
-	case strings.Contains(ep, "jetbrains"):
-		return "Claude Code (JetBrains)"
-	default:
-		return "Claude Code"
-	}
-}
-
-func shellClient() string {
-	if os.Getenv("CLAUDE_CODE_SESSION_ID") != "" {
-		return ClaudeCodeLabel()
-	}
-	return ""
-}
-
 func plansCmd(dir string, args []string) error {
 	fs := flag.NewFlagSet("review plans", flag.ContinueOnError)
-	session := fs.String("session", "", "Claude Code session ID (default $CLAUDE_CODE_SESSION_ID)")
+	session := fs.String("session", "", "the session ID (default: from the agent running this command)")
+	agent := fs.String("agent", "", "set it for every session of this agent")
 	var where string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		where, args = args[0], args[1:]
@@ -115,15 +96,33 @@ func plansCmd(dir string, args []string) error {
 		where = fs.Arg(0)
 	}
 	if where != PlansInApp && where != PlansInEditor {
-		return errors.New("usage: dgm review plans <app|editor> [--session <id>]")
+		return errors.New("usage: dgm review plans <app|editor> [--agent <id>] [--session <id>]")
 	}
 	id := *session
-	if id == "" {
-		id = os.Getenv("CLAUDE_CODE_SESSION_ID")
+	if id == "" && *agent == "" {
+		id = shellSession()
 	}
 	if id == "" {
-		return errors.New("no Claude Code session: run this from Claude Code (it sets CLAUDE_CODE_SESSION_ID), " +
-			"or pass the session ID with --session <id>")
+		if *agent == "" {
+			return fmt.Errorf("no session: this agent doesn't tell commands its session, so pass --agent <id> "+
+				"to set it for all its sessions (agents with a plan hook: %s)", strings.Join(planHookAgents(), ", "))
+		}
+		if !HasHook(*agent, HookPlan) {
+			return fmt.Errorf("%s has no plan hook, so its plans can't open in the app by themselves; "+
+				"the agent sends them with review_plan (MCP) or dgm review plan instead", agentsLabel(*agent))
+		}
+		if err := SetAgentPlans(dir, *agent, where); err != nil {
+			return err
+		}
+		if where == PlansInApp {
+			fmt.Printf("Plans from %s open in the Dogumentor app.\n", agentsLabel(*agent))
+			if err := EnsureApp(dir); err != nil {
+				fmt.Fprintln(os.Stderr, "dgm:", err, "- plans will show in the agent until it runs.")
+			}
+		} else {
+			fmt.Printf("Plans from %s show in the agent.\n", agentsLabel(*agent))
+		}
+		return nil
 	}
 	cwd, _ := os.Getwd()
 	if err := UpdateSession(dir, id, func(s *Session) {
@@ -147,13 +146,8 @@ func plansCmd(dir string, args []string) error {
 }
 
 func statusCmd(dir string) error {
-	if id := os.Getenv("CLAUDE_CODE_SESSION_ID"); id != "" {
-		s, _ := GetSession(dir, id)
-		where := s.Plans
-		if where == "" {
-			where = "not set (editor)"
-		}
-		fmt.Println("Plans in this Claude Code session:", where)
+	if a, id := shellAgent(); id != "" {
+		fmt.Printf("Plans in this %s session: %s\n", a.Label, PlansFor(dir, a.ID, id))
 	}
 	fmt.Println("Desktop app running:", Running(dir))
 	fmt.Println("Reviews sent from the app, not yet picked up:", Waiting(dir, nil))
@@ -162,7 +156,7 @@ func statusCmd(dir string) error {
 
 func inboxCmd(dir string) error {
 	var targets []string
-	if id := os.Getenv("CLAUDE_CODE_SESSION_ID"); id != "" {
+	if id := shellSession(); id != "" {
 		targets = append(targets, TargetSession+id)
 	}
 	got := TakeInbox(dir, targets, time.Now())
@@ -198,7 +192,7 @@ func docCmd(dir, arg string) error {
 		Rel:     filepath.ToSlash(rel),
 		Title:   docs.Title(rel, content),
 		Content: string(content),
-		Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
+		Session: shellSession(),
 		Client:  shellClient(),
 		Cwd:     cwd,
 	}
@@ -230,11 +224,12 @@ func planCmd(dir, arg string) error {
 		Kind:    Plan,
 		Title:   PlanTitle(string(content)),
 		Content: string(content),
-		Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
+		Session: shellSession(),
 		Client:  shellClient(),
 		Cwd:     cwd,
 		Round:   1,
 	}
+	LinkPlan(dir, r, time.Now())
 	fmt.Fprintln(os.Stderr, "Waiting for the user's review of the plan in the Dogumentor desktop app…")
 	out, err := Request(dir, r)
 	if err != nil {
@@ -242,103 +237,6 @@ func planCmd(dir, arg string) error {
 	}
 	fmt.Print(Feedback(out))
 	return nil
-}
-
-type hookInput struct {
-	SessionID string `json:"session_id"`
-	Cwd       string `json:"cwd"`
-	Prompt    string `json:"prompt"`
-	ToolInput struct {
-		Plan         string `json:"plan"`
-		PlanFilePath string `json:"planFilePath"`
-	} `json:"tool_input"`
-}
-
-func readHookInput(in io.Reader) (hookInput, error) {
-	var h hookInput
-	err := json.NewDecoder(in).Decode(&h)
-	return h, err
-}
-
-// PlanHook handles Claude Code's PermissionRequest for ExitPlanMode. It
-// writes nothing, leaving the editor's plan dialog in charge, unless the
-// session chose the app and the app is reachable.
-func PlanHook(dir string, in io.Reader, out io.Writer) error {
-	h, err := readHookInput(in)
-	if err != nil {
-		return err
-	}
-	s, ok := GetSession(dir, h.SessionID)
-	if !ok || s.Plans != PlansInApp || strings.TrimSpace(h.ToolInput.Plan) == "" {
-		return nil
-	}
-	r := &Review{
-		Kind:    Plan,
-		Title:   PlanTitle(h.ToolInput.Plan),
-		Content: h.ToolInput.Plan,
-		Session: h.SessionID,
-		Client:  ClaudeCodeLabel(),
-		Cwd:     h.Cwd,
-		Round:   1,
-	}
-	if prev := LastPlan(dir, h.SessionID); prev != nil && prev.Decision == Changes {
-		r.Previous = prev.Content
-		r.PrevID = prev.ID
-		r.Round = prev.Round + 1
-	}
-	got, err := Request(dir, r)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "dgm:", err, "- showing the plan in the editor instead.")
-		return nil
-	}
-	var decision map[string]any
-	switch got.Decision {
-	case Approved:
-		decision = map[string]any{"behavior": "allow"}
-		if got.Mode != "" {
-			decision["updatedPermissions"] = []map[string]any{
-				{"type": "setMode", "mode": got.Mode, "destination": "session"},
-			}
-		}
-	case Changes:
-		decision = map[string]any{
-			"behavior": "deny",
-			"message": Feedback(got) + "\nRevise the plan to address every comment, then call " +
-				"ExitPlanMode again so the user can review the new version.",
-		}
-	default:
-		return nil
-	}
-	return json.NewEncoder(out).Encode(map[string]any{
-		"hookSpecificOutput": map[string]any{
-			"hookEventName": "PermissionRequest",
-			"decision":      decision,
-		},
-	})
-}
-
-// PromptHook handles Claude Code's UserPromptSubmit: it records the session
-// and hands it reviews sent from the app.
-func PromptHook(dir string, in io.Reader, out io.Writer, now time.Time) error {
-	h, err := readHookInput(in)
-	if err != nil || h.SessionID == "" {
-		return err
-	}
-	_ = UpdateSession(dir, h.SessionID, func(s *Session) {
-		s.LastSeen = now
-		s.Cwd = h.Cwd
-		s.Client = ClaudeCodeLabel()
-	})
-	text := InboxText(TakeInbox(dir, []string{TargetSession + h.SessionID}, now))
-	if text == "" {
-		return nil
-	}
-	return json.NewEncoder(out).Encode(map[string]any{
-		"hookSpecificOutput": map[string]any{
-			"hookEventName":     "UserPromptSubmit",
-			"additionalContext": text,
-		},
-	})
 }
 
 // PlanTitle is the first heading of a plan, or "Plan".
@@ -367,17 +265,33 @@ func codeCmd(dir string, args []string) error {
 	fs := flag.NewFlagSet("review code", flag.ContinueOnError)
 	repo := fs.String("repo", ".", "the repo to review")
 	base := fs.String("base", "", "the branch to compare with (detected when empty)")
+	snap := fs.Bool("snapshot", false, "for a folder that isn't a git repo: save its files as the baseline and stop")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *snap {
+		root, err := codereview.FolderRoot(*repo)
+		if err != nil {
+			return err
+		}
+		if _, err := codereview.Root(root); err == nil {
+			return errors.New("this is a git repo: code review compares it with its base branch, no snapshot needed")
+		}
+		info, err := codereview.TakeSnapshot(root)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Saved a snapshot of %d files in %s; its code review now shows changes from here on.\n", info.Files, root)
+		return nil
 	}
 	r, err := NewCodeReview(*repo, *base)
 	if err != nil {
 		return err
 	}
-	if *base != "" {
+	if *base != "" && !r.Folder {
 		_ = codereview.RememberBase(r.Repo, codereview.Branch(r.Repo), *base)
 	}
-	r.Session = os.Getenv("CLAUDE_CODE_SESSION_ID")
+	r.Session = shellSession()
 	r.Client = shellClient()
 	LinkRound(dir, r)
 	fmt.Fprintf(os.Stderr, "Waiting for the user's code review of %s (against %s) in the Dogumentor app…\n", r.Title, r.Base)
@@ -388,3 +302,15 @@ func codeCmd(dir string, args []string) error {
 	fmt.Print(Feedback(out))
 	return nil
 }
+
+func planHookAgents() []string {
+	var out []string
+	for _, id := range HookAgents() {
+		if HasHook(id, HookPlan) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func agentsLabel(id string) string { return agents.Label(id) }

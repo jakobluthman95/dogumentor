@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useImperativeHandle, useState } from "react";
 import { Browser, Clipboard } from "@wailsio/runtime";
 import { toast } from "sonner";
 import { Copy, Link2, Link2Off, Loader2, RefreshCw } from "lucide-react";
@@ -16,10 +16,13 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { errorMessage, ShareService, type ShareEntry, type SharePlanView } from "@/lib/api";
 import { LearnMore } from "@/components/learn-more";
+import { cn } from "@/lib/utils";
 
-type Props = { rel: string; entry?: ShareEntry };
+export type ShareHandle = { share: () => void; copy: () => void; unshare: () => void };
 
-export function ShareActions({ rel, entry }: Props) {
+type Props = { rel: string; entry?: ShareEntry; buttonsClassName?: string; ref?: React.Ref<ShareHandle> };
+
+export function ShareActions({ rel, entry, buttonsClassName, ref }: Props) {
   const [plan, setPlan] = useState<SharePlanView | null>(null);
   const [confirmUnshare, setConfirmUnshare] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,39 +83,47 @@ export function ShareActions({ rel, entry }: Props) {
     }
   }
 
+  useImperativeHandle(ref, () => ({
+    share: () => void review(),
+    copy: () => entry && void copy(entry.url),
+    unshare: () => entry && setConfirmUnshare(true),
+  }));
+
   return (
     <>
-      {entry ? (
-        <>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={() => copy(entry.url)} aria-label="Copy share link">
-                <Copy />
+      <span className={cn("flex items-center gap-1", buttonsClassName)}>
+        {entry ? (
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon-sm" onClick={() => copy(entry.url)} aria-label="Copy share link">
+                  <Copy />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Copy share link</TooltipContent>
+            </Tooltip>
+            {entry.changed && (
+              <Button variant="outline" size="sm" onClick={review} disabled={busy}>
+                {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                Update link
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>Copy share link</TooltipContent>
-          </Tooltip>
-          {entry.changed && (
-            <Button variant="outline" size="sm" onClick={review} disabled={busy}>
-              {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-              Update link
-            </Button>
-          )}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={() => setConfirmUnshare(true)} aria-label="Stop sharing">
-                <Link2Off />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Stop sharing</TooltipContent>
-          </Tooltip>
-        </>
-      ) : (
-        <Button variant="outline" size="sm" onClick={review} disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" /> : <Link2 />}
-          Share link
-        </Button>
-      )}
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon-sm" onClick={() => setConfirmUnshare(true)} aria-label="Stop sharing">
+                  <Link2Off />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Stop sharing</TooltipContent>
+            </Tooltip>
+          </>
+        ) : (
+          <Button variant="outline" size="sm" onClick={review} disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : <Link2 />}
+            Share link
+          </Button>
+        )}
+      </span>
 
       <AlertDialog open={!!plan} onOpenChange={(o) => !o && !busy && setPlan(null)}>
         <AlertDialogContent>

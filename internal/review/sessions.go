@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -22,7 +23,36 @@ type Session struct {
 	LastSeen time.Time `json:"lastSeen"`
 	Plans    string    `json:"plans,omitempty"`
 	Client   string    `json:"client,omitempty"`
+	Agent    string    `json:"agent,omitempty"`
 }
+
+// agentDefault is the key that holds an agent's own choice of where plans
+// show, for agents that don't tell shell commands their session.
+func agentDefault(agentID string) string { return "agent-default:" + agentID }
+
+// PlansFor is where a session shows its plans: its own choice, else its
+// agent's, else the editor.
+func PlansFor(docsDir, agentID, sessionID string) string {
+	m := loadSessions(docsDir)
+	if s, ok := m[sessionID]; ok && sessionID != "" && s.Plans != "" {
+		return s.Plans
+	}
+	if s, ok := m[agentDefault(agentID)]; ok && s.Plans != "" {
+		return s.Plans
+	}
+	return PlansInEditor
+}
+
+// SetAgentPlans records where an agent's sessions show their plans.
+func SetAgentPlans(docsDir, agentID, where string) error {
+	return UpdateSession(docsDir, agentDefault(agentID), func(s *Session) {
+		s.Plans = where
+		s.Agent = agentID
+		s.LastSeen = time.Now().Add(100 * 365 * 24 * time.Hour)
+	})
+}
+
+func isAgentDefault(id string) bool { return strings.HasPrefix(id, "agent-default:") }
 
 func sessionsPath(docsDir string) string { return filepath.Join(Dir(docsDir), sessionsFile) }
 
@@ -35,8 +65,11 @@ func loadSessions(docsDir string) map[string]Session {
 	for id, sess := range m {
 		if sess.Plans == "mdv" {
 			sess.Plans = PlansInApp
-			m[id] = sess
 		}
+		if sess.Agent == "" && !isAgentDefault(id) {
+			sess.Agent = "claude-code"
+		}
+		m[id] = sess
 	}
 	return m
 }
@@ -71,8 +104,8 @@ func GetSession(docsDir, id string) (Session, bool) {
 func RecentSessions(docsDir string, window time.Duration) []Session {
 	cutoff := time.Now().Add(-window)
 	var out []Session
-	for _, s := range loadSessions(docsDir) {
-		if s.LastSeen.After(cutoff) {
+	for id, s := range loadSessions(docsDir) {
+		if !isAgentDefault(id) && s.LastSeen.After(cutoff) {
 			out = append(out, s)
 		}
 	}

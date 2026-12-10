@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/jakobluthman95/dogumentor/internal/check"
+	"github.com/jakobluthman95/dogumentor/internal/connect"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 	"github.com/jakobluthman95/dogumentor/internal/guide"
 	"github.com/jakobluthman95/dogumentor/internal/mcpserve"
@@ -39,7 +41,9 @@ Usage:
   dgm notion ...   sync docs to Notion (API token or ntn CLI; see dgm notion --help)
   dgm share ...    share a doc by secret link (GitHub gist; see dgm share --help)
   dgm review ...   review docs and plans in the desktop app (see dgm review --help)
+  dgm connect ...  set up an agent: skill, MCP server and hooks (see dgm connect --help)
   dgm mcp ...      MCP server for agents: reviews and doc search (see dgm mcp --help)
+  dgm docs own <file>  let agents update an existing doc through MCP (update_doc)
   dgm skill ...    print, diff or install the dogumentor agent skill (see dgm skill --help)
   dgm init         set up tokens and the docs folder (~/.config/dogumentor/.env)
   dgm doctor       check the setup (docs folder, Notion and GitHub access)
@@ -144,6 +148,30 @@ func main() {
 	}
 	if len(args) > 0 && args[0] == "help" {
 		if err := guide.Run(args[1:]); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "docs" {
+		if len(args) != 3 || args[1] != "own" {
+			fail(errors.New("usage: dgm docs own <file>   let agents update this doc through update_doc (MCP)"))
+		}
+		_, rel, err := docs.ResolveDoc(dir, args[2])
+		if err != nil {
+			fail(err)
+		}
+		if err := docs.MarkCreated(dir, rel, "dgm docs own"); err != nil {
+			fail(err)
+		}
+		fmt.Println("Agents can now update", filepath.ToSlash(rel), "through update_doc.")
+		return
+	}
+	if len(args) > 0 && (args[0] == "connect" || args[0] == "disconnect") {
+		exe, err := mcpserve.Executable()
+		if err != nil {
+			fail(err)
+		}
+		if err := connect.Run(dir, exe, args[0] == "disconnect", args[1:]); err != nil {
 			fail(err)
 		}
 		return

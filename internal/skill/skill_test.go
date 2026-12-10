@@ -2,6 +2,7 @@ package skill
 
 import (
 	"encoding/json"
+	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,10 +142,11 @@ func TestLegacySkillIsOnlyRemovedWhenUnchanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(old, "SKILL.md"), content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if LegacyDir(DefaultDir()) != old {
-		t.Fatal("the old skill should be found next to the default folder")
+	dir := filepath.Join(home, ".claude", "skills", "dogumentor")
+	if LegacyDir(dir) != old {
+		t.Fatal("the old skill should be found next to the skill folder")
 	}
-	if err := tidyLegacySkill(DefaultDir(), true); err != nil {
+	if err := tidyLegacySkill(dir, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); err != nil {
@@ -154,10 +156,82 @@ func TestLegacySkillIsOnlyRemovedWhenUnchanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(old, ".mdv-skill.json"), []byte(marker), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := tidyLegacySkill(DefaultDir(), true); err != nil {
+	if err := tidyLegacySkill(dir, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatal("an unchanged old skill should be removed")
+	}
+}
+
+func TestDanglingLegacyLinkIsRemoved(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	shared := filepath.Join(home, ".agents", "skills")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(shared, "mdv-docs")
+	if err := os.Symlink(filepath.Join(home, "gone", "mdv-docs"), old); err != nil {
+		t.Fatal(err)
+	}
+	if LegacyDir(DefaultDir()) != old {
+		t.Fatal("a link to mdv's removed skill should be found")
+	}
+	if err := tidyLegacySkill(DefaultDir(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(old); !os.IsNotExist(err) {
+		t.Fatal("the dangling link should be removed")
+	}
+}
+
+func TestPlanAgentLinksOwnFolderToSharedCopy(t *testing.T) {
+	home := t.TempDir()
+	a, _ := agents.Find("claude-code")
+	steps, err := PlanAgent(home, a, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || steps[0].Kind != StepInstall || steps[1].Kind != StepLink {
+		t.Fatalf("want install + link, got %+v", steps)
+	}
+	for _, st := range steps {
+		if err := st.Apply(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state, _, _ := Status(a.SkillPath(home)); state != Matches {
+		t.Fatal("the agent's folder should read the shared copy")
+	}
+	steps, _ = PlanAgent(home, a, false)
+	for _, st := range steps {
+		if st.Changes() && st.Kind != StepUpToDate {
+			t.Fatalf("second run should change nothing, got %+v", st)
+		}
+	}
+	codex, _ := agents.Find("codex")
+	steps, _ = PlanAgent(home, codex, false)
+	if len(steps) != 1 || steps[0].Kind != StepUpToDate {
+		t.Fatalf("codex reads the shared copy only, got %+v", steps)
+	}
+}
+
+func TestPlanAgentLeavesCustomisedCopy(t *testing.T) {
+	home := t.TempDir()
+	a, _ := agents.Find("claude-code")
+	own := a.SkillPath(home)
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(own, "SKILL.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	steps, err := PlanAgent(home, a, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 1 || steps[0].Kind != StepCustomised || steps[0].Changes() {
+		t.Fatalf("an agent with its own copy only needs that copy, left alone when customised; got %+v", steps)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,13 +18,15 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/jakobluthman95/dogumentor/internal/agents"
+	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 	"github.com/jakobluthman95/dogumentor/internal/review"
 )
 
 const EventReviewChanged = "review:changed"
 
-// ReviewService serves review requests from agents (Claude Code hooks, the
+// ReviewService serves review requests from agents (agent hooks, the
 // Dogumentor CLI and the MCP server) on a unix socket, and lets the UI comment on
 // and decide reviews.
 type ReviewService struct {
@@ -361,6 +364,74 @@ func (s *ReviewService) Plans() []*review.Review {
 
 func (s *ReviewService) Get(id string) (*review.Review, error) { return review.Load(s.dir, id) }
 
+// Rounds returns a plan's rounds, oldest first, ending with the plan itself.
+func (s *ReviewService) Rounds(id string) ([]*review.Review, error) {
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		return nil, err
+	}
+	out := []*review.Review{r}
+	seen := map[string]bool{r.ID: true}
+	for cur := r; cur.PrevID != "" && len(out) < 50; {
+		prev, err := review.Load(s.dir, cur.PrevID)
+		if err != nil || seen[prev.ID] {
+			break
+		}
+		seen[prev.ID] = true
+		out = append([]*review.Review{prev}, out...)
+		cur = prev
+	}
+	return out, nil
+}
+
+// Earlier lists recent plans that could be the round before a plan: from
+// the same folder (or any, when it has none), older, and not yet followed
+// by another round.
+func (s *ReviewService) Earlier(id string) ([]*review.Review, error) {
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		return nil, err
+	}
+	all, _ := review.List(s.dir)
+	followed := map[string]bool{}
+	for _, x := range all {
+		if x.PrevID != "" {
+			followed[x.PrevID] = true
+		}
+	}
+	cutoff := r.Created.Add(-7 * 24 * time.Hour)
+	out := []*review.Review{}
+	for _, x := range all {
+		if x.Kind != review.Plan || x.ID == r.ID || followed[x.ID] || !x.Created.Before(r.Created) || x.Created.Before(cutoff) {
+			continue
+		}
+		if r.Cwd != "" && x.Cwd != "" && x.Cwd != r.Cwd {
+			continue
+		}
+		out = append(out, x)
+	}
+	return out, nil
+}
+
+// LinkPrevious makes prevID the round before plan id, so the app shows
+// what changed between them.
+func (s *ReviewService) LinkPrevious(id, prevID string) (*review.Review, error) {
+	r, err := review.Load(s.dir, id)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := review.Load(s.dir, prevID)
+	if err != nil || prev.Kind != review.Plan || r.Kind != review.Plan || prev.ID == r.ID {
+		return nil, errors.New("that isn't an earlier plan")
+	}
+	r.PrevID, r.Previous, r.Round = prev.ID, prev.Content, max(prev.Round, 1)+1
+	if err := review.Save(s.dir, r); err != nil {
+		return nil, err
+	}
+	s.signal(id)
+	return r, nil
+}
+
 // Active returns the open review of a doc: one an agent is waiting for, else
 // a draft started in the app. Nil when there is none.
 func (s *ReviewService) Active(rel string) *review.Review {
@@ -433,7 +504,77 @@ func (s *ReviewService) Update(id string, comments []review.Comment, note string
 		return err
 	}
 	r.Comments, r.Note = comments, note
-	return review.Save(s.dir, r)
+	if err := review.Save(s.dir, r); err != nil {
+		return err
+	}
+	review.PruneAttachments(s.dir, r)
+	return nil
+}
+
+// AddImage stores an image (base64, as pasted) for a comment of an open
+// review; the comment refers to it once the review is updated.
+func (s *ReviewService) AddImage(id, name, data string) (review.Attachment, error) {
+	if _, err := s.open(id); err != nil {
+		return review.Attachment{}, err
+	}
+	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
+		data = data[i+1:]
+	}
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return review.Attachment{}, errors.New("couldn't read the image")
+	}
+	return review.SaveAttachment(s.dir, id, name, b)
+}
+
+// PickImages asks for image files with the system's file picker and stores
+// them for a comment of an open review.
+func (s *ReviewService) PickImages(id string) ([]review.Attachment, error) {
+	if _, err := s.open(id); err != nil {
+		return nil, err
+	}
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("no app")
+	}
+	paths, err := app.Dialog.OpenFile().
+		CanChooseFiles(true).
+		CanChooseDirectories(false).
+		SetTitle("Attach images").
+		AddFilter("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp").
+		PromptForMultipleSelection()
+	if err != nil {
+		return nil, err
+	}
+	out := []review.Attachment{}
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			return out, err
+		}
+		if info.Size() > review.MaxImageBytes {
+			return out, fmt.Errorf("%s is larger than 5 MB", filepath.Base(p))
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return out, err
+		}
+		a, err := review.SaveAttachment(s.dir, id, filepath.Base(p), b)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// Image returns an attached image as a data URL, for showing it.
+func (s *ReviewService) Image(id, file string) (string, error) {
+	b, typ, err := review.ReadAttachment(s.dir, id, file)
+	if err != nil {
+		return "", err
+	}
+	return "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(b), nil
 }
 
 // Submit decides a review. An agent's review goes straight back to the
@@ -476,8 +617,29 @@ func (s *ReviewService) Submit(id string, decision review.Decision, mode, target
 	if err := review.Save(s.dir, r); err != nil {
 		return nil, err
 	}
+	if r.Kind == review.Plan && decision == review.Approved && r.Cwd != "" {
+		if note := snapshotForPlan(r.Cwd); note != "" {
+			res.Note = note
+		}
+	}
 	s.signal(id)
 	return res, nil
+}
+
+// snapshotForPlan saves a plain folder's files when its plan is approved,
+// so the code review afterwards shows only what the agent changed.
+func snapshotForPlan(cwd string) string {
+	if _, err := codereview.Root(cwd); err == nil {
+		return ""
+	}
+	root, err := codereview.FolderRoot(cwd)
+	if err != nil {
+		return ""
+	}
+	if _, err := codereview.TakeSnapshot(root); err != nil {
+		return "Couldn't save a snapshot of " + filepath.Base(root) + " for code review: " + err.Error()
+	}
+	return "Saved a snapshot of " + filepath.Base(root) + ", so its code review will show only the changes from here on."
 }
 
 // Discard deletes a draft started in the app.
@@ -513,10 +675,18 @@ func (s *ReviewService) Targets() []Target {
 	}
 	s.mu.Unlock()
 	for _, ss := range review.RecentSessions(s.dir, 72*time.Hour) {
+		delivery := "with your next message in that session"
+		if a, ok := agents.Find(ss.Agent); ok && a.Delivery == agents.DeliverSession {
+			delivery = "when a new " + a.Label + " session starts"
+		}
+		label := ss.Client
+		if label == "" {
+			label = agents.Label(ss.Agent)
+		}
 		out = append(out, Target{
 			ID:       review.TargetSession + ss.ID,
-			Label:    joinLabel(orDefault(ss.Client, "Claude Code"), filepath.Base(ss.Cwd), "active "+ago(ss.LastSeen)),
-			Delivery: "with your next message in that session",
+			Label:    joinLabel(orDefault(label, "Agent session"), filepath.Base(ss.Cwd), "active "+ago(ss.LastSeen)),
+			Delivery: delivery,
 		})
 	}
 	return out

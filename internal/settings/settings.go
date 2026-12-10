@@ -18,6 +18,8 @@ import (
 type Settings struct {
 	Repos     []string                     `json:"repos"`
 	BaseRules map[string][]codereview.Rule `json:"baseRules"`
+	// SetupDone: the app's first-run setup was finished or skipped.
+	SetupDone bool `json:"setupDone,omitempty"`
 }
 
 var mu sync.Mutex

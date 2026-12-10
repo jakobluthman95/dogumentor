@@ -224,6 +224,10 @@ The Dogumentor desktop app lets the user comment on selected passages of a plan 
 
 **Before planning:** with the other pre-planning questions (such as whether the plan should be documented), ask whether the user wants to review the plan in the Dogumentor desktop app or in the editor.
 
-### Claude Code only
+### If your agent has Dogumentor's plan hook
 
-With Dogumentor's Claude Code hooks installed, plans can open in the app automatically when plan mode ends. After the user chooses the app, run `dgm review plans app` (or `dgm review plans editor`); don't also call `review_plan` for that plan. The plan comes back either approved (the user may also have switched the permission mode) or rejected with the user's comments: revise it and exit plan mode again. Reviews sent from the app to a Claude Code session arrive with the user's next message, headed "Reviews the user sent from the Dogumentor desktop app".
+Some agents can open their plans in the app by themselves when plan mode ends (`dgm connect` shows which, under "Plans"). After the user chooses the app, run `dgm review plans app` (or `dgm review plans editor`); if that says your agent doesn't tell commands its session, the choice applies to the agent as a whole. Don't also call `review_plan` for a plan the hook shows. The plan comes back either approved (the user may also have chosen how you continue) or rejected with the user's comments: revise it and leave plan mode again. Reviews sent from the app to your session may arrive with the user's next message, headed "Reviews the user sent from the Dogumentor desktop app".
+
+### Writing docs through the MCP tools
+
+When you have the Dogumentor MCP tools, start docs with `new_doc` and change them with `update_doc` (pass the `hash` from `read_doc`), instead of writing files in the docs folder yourself. `update_doc` only accepts docs created through Dogumentor; for any other doc, ask the user first. Run `check_doc` before you report a doc as done.

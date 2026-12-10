@@ -2,6 +2,8 @@
 
 Install Dogumentor, connect what you need, and check it works. Only the first step is required: viewing, finding, checking and writing docs work fully offline.
 
+> 💡 **On a Mac, the desktop app is all you need.** Download it (see [The desktop app](#the-desktop-app-optional)) and its first-run setup does steps 1 to 4: it installs `dgm` from the app, sets the docs folder and connects your agents. The steps below are for the command line.
+
 ## Requirements
 
 - **macOS or Linux** (Intel or ARM). That's all you need to view, find, check and write docs.
@@ -47,11 +49,11 @@ It writes `~/.config/dogumentor/.env`, readable only by you. Run it again any ti
 ## 3. Connect your agent
 
 ```sh
-dgm skill install                  # teaches the agent where docs go and how to publish safely
-dgm mcp install --client cursor    # optional: reviews in the desktop app and doc search as tools
+dgm connect            # the agents on this Mac, and how far each is connected
+dgm connect cursor     # instructions, tools and hooks for one agent; shows every change first
 ```
 
-See [Agents](agents.md) for other agents and the safety settings.
+See [Agents](agents.md) for what each agent gets and the safety settings.
 
 ## The desktop app (optional)
 
@@ -59,7 +61,7 @@ See [Agents](agents.md) for other agents and the safety settings.
 2. Move `Dogumentor.app` to **Applications**.
 3. Open it. The app isn't signed by Apple, so macOS blocks it the first time. Go to **System Settings → Privacy & Security**, scroll to the message about Dogumentor and click **Open Anyway**. You only do this once per version.
 
-The app runs on Apple silicon and Intel Macs. It uses the same docs folder and settings as `dgm`, so install `dgm` too: agents need it, and the app's **Setup** page checks for it.
+The app runs on Apple silicon and Intel Macs, and uses the same docs folder and settings as `dgm`. It carries `dgm` inside it: the first-run setup (and the **Setup** page) installs it in `~/.local/bin` without an admin password, and offers to add that folder to your `PATH`. If you installed `dgm` another way, the app uses that one.
 
 ## 4. Check everything
 
@@ -71,10 +73,10 @@ It's read-only. It checks the settings file, the docs folder, Notion and GitHub 
 
 ## Updating
 
-Run the install command again (or `go install …@latest`, or `git pull && make install`), download the app again if you use it, then update the skill:
+Download the app again if you use it: when it carries a newer `dgm`, **Setup** offers to update it. On the command line, run the install command again (or `go install …@latest`, or `git pull && make install`). Then update each agent:
 
 ```sh
-dgm skill install
+dgm connect <agent>
 ```
 
-It updates a skill it installed earlier. If you changed the skill since, it refuses and points you to `dgm skill diff`. Your settings and your docs are never touched by an update.
+It updates the skill and hooks it installed earlier. A skill you changed is left as it is and shown as a difference. Your settings and your docs are never touched by an update.

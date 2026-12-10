@@ -20,7 +20,7 @@ const (
 func NewCodeReview(dir, base string) (*Review, error) {
 	root, err := codereview.Root(dir)
 	if err != nil {
-		return nil, err
+		return NewFolderReview(dir)
 	}
 	branch := codereview.Branch(root)
 	var pr *codereview.PR
@@ -54,6 +54,23 @@ func NewCodeReview(dir, base string) (*Review, error) {
 	if pr != nil {
 		r.PR = pr.Number
 	}
+	return r, nil
+}
+
+// NewFolderReview prepares a review of a folder that isn't a git repo,
+// compared with its snapshot (or, without one, showing every file as new).
+func NewFolderReview(dir string) (*Review, error) {
+	root, err := codereview.FolderRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	r := &Review{Kind: Code, Title: filepath.Base(root), Repo: root, Cwd: root, Folder: true}
+	if info, ok := codereview.Snapshot(root); ok {
+		r.Base = "the snapshot from " + info.Taken.Local().Format("2006-01-02 15:04")
+	} else {
+		r.Base = "nothing (no snapshot yet, so every file is new)"
+	}
+	r.Files = Snapshot(root, codereview.SnapshotBase)
 	return r, nil
 }
 
