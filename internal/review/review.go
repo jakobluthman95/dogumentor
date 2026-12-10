@@ -248,8 +248,9 @@ func InboxText(reviews []*Review) string {
 	for i, r := range reviews {
 		parts[i] = Feedback(r)
 	}
-	return "Reviews the user sent from the Dogumentor desktop app. Address each comment; the docs are in the Dogumentor " +
-		"docs folder (dgm --dir prints it).\n\n" + strings.Join(parts, "\n---\n\n")
+	return "Reviews the user sent from the Dogumentor desktop app. First tell the user in a sentence or two that you got " +
+		"them and what you'll change, then address each comment; the docs are in the Dogumentor docs folder (dgm --dir " +
+		"prints it).\n\n" + strings.Join(parts, "\n---\n\n")
 }
 
 // Target prefixes say how a review started in the app reaches its agent.

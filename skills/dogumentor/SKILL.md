@@ -218,7 +218,7 @@ The Dogumentor desktop app lets the user comment on selected passages of a plan 
 | Read one review again | | `dgm review show <id>` |
 
 - **Waiting for a decision:** `wait_for_review` returns within a minute. While the status is `waiting`, call it again; the user may take a while. The shell commands wait until the user decides, so run them in the background with a long timeout if your tools allow it, and don't kill them to finish early.
-- **Approved:** go ahead. **Changes:** address every comment; for a plan, revise it and review the new version (`review_plan` with `previous_review_id`). **Dismissed:** ask the user how to continue.
+- **Approved:** go ahead. **Changes:** first tell the user briefly that you got their comments and what you'll change, then address every comment; for a plan, revise it and review the new version (`review_plan` with `previous_review_id`). **Dismissed:** ask the user how to continue.
 - **Code review comments** come with the file, the lines and the code they refer to, and say when a comment came from a reviewer on the pull request. Fix each one, then call `review_code` again so the user sees what changed since their review.
 - **Reviews sent from the app:** check `pending_reviews` (or `dgm review inbox`) at the start of a task, and whenever a tool result says reviews are waiting. Address each comment. The usual rules for docs still apply: only edit docs you created, and ask first otherwise.
 
