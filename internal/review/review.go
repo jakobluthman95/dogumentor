@@ -1,5 +1,5 @@
 // Package review stores reviews of plans and docs made in the desktop app,
-// and carries them between Claude Code hooks, the Dogumentor CLI and the app.
+// and carries them between agent hooks, the Dogumentor CLI and the app.
 package review
 
 import (
@@ -65,6 +65,8 @@ type Comment struct {
 	// comments pulled in from a pull request, with URL linking to them.
 	Author string `json:"author,omitempty"`
 	URL    string `json:"url,omitempty"`
+
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 type Review struct {
@@ -85,10 +87,12 @@ type Review struct {
 	Note     string    `json:"note"`
 	Decision Decision  `json:"decision"`
 	Mode     string    `json:"mode,omitempty"`
-	Target   string    `json:"target,omitempty"`
-	Created  time.Time `json:"created"`
-	Decided  time.Time `json:"decided,omitzero"`
-	Sent     time.Time `json:"sent,omitzero"`
+	// Modes: the agent can switch its permission mode when a plan is approved.
+	Modes   bool      `json:"modes,omitempty"`
+	Target  string    `json:"target,omitempty"`
+	Created time.Time `json:"created"`
+	Decided time.Time `json:"decided,omitzero"`
+	Sent    time.Time `json:"sent,omitzero"`
 
 	// Code reviews: the repo, the base it was compared with, the commit, the
 	// open PR if any, and the new side of each changed file as it was shown,
@@ -98,6 +102,8 @@ type Review struct {
 	Head  string            `json:"head,omitempty"`
 	PR    int               `json:"pr,omitempty"`
 	Files map[string]string `json:"files,omitempty"`
+	// Folder: Repo isn't a git repo; Base describes its snapshot.
+	Folder bool `json:"folder,omitempty"`
 }
 
 func Dir(docsDir string) string { return filepath.Join(docsDir, history.DataDir, "reviews") }
@@ -189,6 +195,7 @@ func Delete(docsDir, id string) error {
 	if !validID(id) {
 		return fmt.Errorf("invalid review id %q", id)
 	}
+	_ = os.RemoveAll(filepath.Join(Dir(docsDir), id))
 	err := os.Remove(filepath.Join(Dir(docsDir), id+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -247,23 +254,51 @@ func InboxText(reviews []*Review) string {
 
 // Target prefixes say how a review started in the app reaches its agent.
 const (
-	TargetSession = "session:" // a Claude Code session, through the prompt hook
+	TargetSession = "session:" // an agent session, through its hooks
 	TargetAgent   = "agent:"   // a running Dogumentor MCP server
 	TargetOrca    = "orca:"    // an agent in Orca, delivered at once
 )
 
-// LastPlan returns the newest plan review of a Claude Code session.
-func LastPlan(docsDir, session string) *Review {
-	if session == "" {
-		return nil
+// LinkPlan makes a plan the next round of the plan it revises: the newest
+// plan from the same session (or agent connection, or app and folder) that
+// the user sent back with changes in the last day and that has no later
+// round yet.
+func LinkPlan(docsDir string, r *Review, now time.Time) {
+	if r.PrevID != "" {
+		return
 	}
 	all, _ := List(docsDir)
-	for _, r := range all {
-		if r.Kind == Plan && r.Session == session {
-			return r
+	followed := map[string]bool{}
+	for _, x := range all {
+		if x.PrevID != "" {
+			followed[x.PrevID] = true
 		}
 	}
-	return nil
+	for _, prev := range all {
+		if prev.Kind != Plan || prev.Origin == FromApp || prev.ID == r.ID {
+			continue
+		}
+		if !sameAuthor(prev, r) {
+			continue
+		}
+		if prev.Decision != Changes || followed[prev.ID] || now.Sub(prev.Decided) > 24*time.Hour {
+			return
+		}
+		r.Previous = prev.Content
+		r.PrevID = prev.ID
+		r.Round = max(prev.Round, 1) + 1
+		return
+	}
+}
+
+func sameAuthor(a, b *Review) bool {
+	switch {
+	case a.Session != "" || b.Session != "":
+		return a.Session == b.Session
+	case a.Agent != "" && a.Agent == b.Agent:
+		return true
+	}
+	return a.Cwd != "" && a.Cwd == b.Cwd && a.Client == b.Client
 }
 
 // Draft returns the open review started in the app for a doc.
@@ -303,6 +338,7 @@ func Feedback(r *Review) string {
 		for i, c := range r.Comments {
 			if c.File != "" {
 				writeCodeComment(&b, i+1, c)
+				writeImages(&b, c)
 				continue
 			}
 			fmt.Fprintf(&b, "\n### %d.", i+1)
@@ -314,12 +350,23 @@ func Feedback(r *Review) string {
 				b.WriteString("> " + line + "\n")
 			}
 			b.WriteString("\n" + strings.TrimSpace(c.Body) + "\n")
+			writeImages(&b, c)
 		}
 	}
 	if note := strings.TrimSpace(r.Note); note != "" {
 		b.WriteString("\n## Overall\n\n" + note + "\n")
 	}
 	return b.String()
+}
+
+func writeImages(b *strings.Builder, c Comment) {
+	if len(c.Attachments) == 0 {
+		return
+	}
+	b.WriteString("\nImages the user attached (open them to see what they mean):\n")
+	for _, a := range c.Attachments {
+		fmt.Fprintf(b, "- %s: %s\n", a.Name, a.Path)
+	}
 }
 
 func writeCodeComment(b *strings.Builder, n int, c Comment) {

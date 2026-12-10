@@ -37,6 +37,9 @@ func MergeBase(root, base string) (string, error) {
 // Changes lists every file that differs between mergeBase and the working
 // tree: commits, uncommitted edits and untracked files.
 func Changes(root, mergeBase string) ([]FileChange, error) {
+	if mergeBase == SnapshotBase {
+		return folderChanges(root)
+	}
 	status, err := gitx.Git(root, "diff", "--name-status", "-M", "-z", mergeBase)
 	if err != nil {
 		return nil, err
@@ -161,6 +164,9 @@ var ErrNotLoaded = errors.New("binary or larger than 1 MB, so it isn't shown")
 func Versions(root, mergeBase string, f FileChange) (old, new string, err error) {
 	if err := checkPath(root, f.Path); err != nil {
 		return "", "", err
+	}
+	if mergeBase == SnapshotBase {
+		return folderVersions(root, f)
 	}
 	if f.Binary {
 		return "", "", ErrNotLoaded
