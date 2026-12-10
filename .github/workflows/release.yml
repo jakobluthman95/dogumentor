@@ -46,6 +46,8 @@ jobs:
       - name: Build Dogumentor.app
         working-directory: desktop
         run: wails3 task darwin:package:universal
+      - name: Put dgm inside the app
+        run: make bundle-cli APP=desktop/bin/Dogumentor.app VERSION="${GITHUB_REF_NAME#v}"
       - name: Stamp the version and zip it
         working-directory: desktop/bin
         run: |

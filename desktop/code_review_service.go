@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,6 +32,7 @@ type RepoStatus struct {
 	Changed int    `json:"changed"`
 	Error   string `json:"error,omitempty"`
 	Waiting bool   `json:"waiting"`
+	Folder  bool   `json:"folder"`
 }
 
 // CodeSession is what the code review view needs to show a repo.
@@ -42,6 +44,9 @@ type CodeSession struct {
 	Candidates []string                `json:"candidates"`
 	MergeBase  string                  `json:"mergeBase"`
 	Files      []codereview.FileChange `json:"files"`
+	// Folder: not a git repo, compared with Snapshot (nil: none yet).
+	Folder   bool                     `json:"folder"`
+	Snapshot *codereview.SnapshotInfo `json:"snapshot"`
 }
 
 // FileVersions are both sides of one file.
@@ -82,7 +87,14 @@ func (s *CodeReviewService) Repos() []RepoStatus {
 	for _, p := range st.Repos {
 		rs := RepoStatus{Path: p, Name: filepath.Base(p), Waiting: waiting[p]}
 		if !codereview.IsRepo(p) {
-			rs.Error = "not found"
+			if info, err := os.Stat(p); err != nil || !info.IsDir() {
+				rs.Error = "not found"
+			} else {
+				rs.Folder = true
+				if files, err := codereview.Changes(p, codereview.SnapshotBase); err == nil {
+					rs.Changed = len(files)
+				}
+			}
 			out = append(out, rs)
 			continue
 		}
@@ -99,8 +111,16 @@ func (s *CodeReviewService) Repos() []RepoStatus {
 	return out
 }
 
-// Suggested lists repos agents have worked in recently that aren't listed
-// yet: recent Claude Code sessions and connected MCP agents.
+// listRoot is the repo containing dir, or dir itself when it's a plain folder.
+func listRoot(dir string) (string, error) {
+	if root, err := codereview.Root(dir); err == nil {
+		return root, nil
+	}
+	return codereview.FolderRoot(dir)
+}
+
+// Suggested lists folders agents have worked in recently that aren't listed
+// yet: recent agent sessions and connected MCP agents.
 func (s *CodeReviewService) Suggested() []string {
 	st, _ := settings.Load()
 	listed := map[string]bool{}
@@ -119,7 +139,7 @@ func (s *CodeReviewService) Suggested() []string {
 		if d == "" {
 			continue
 		}
-		root, err := codereview.Root(d)
+		root, err := listRoot(d)
 		if err != nil || listed[root] || slices.Contains(out, root) {
 			continue
 		}
@@ -138,7 +158,7 @@ func (s *CodeReviewService) PickFolder() (string, error) {
 	return app.Dialog.OpenFile().
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
-		SetTitle("Choose a repo, or a folder that contains repos").
+		SetTitle("Choose a project folder or repo, or a folder that contains repos").
 		SetDirectory(home).
 		PromptForSingleSelection()
 }
@@ -152,18 +172,30 @@ func (s *CodeReviewService) FindRepos(dir string) []string {
 	return out
 }
 
-// AddRepos adds repos to the list.
+// AddRepos adds repos (or plain folders) to the list.
 func (s *CodeReviewService) AddRepos(paths []string) error {
 	var roots []string
 	for _, p := range paths {
-		root, err := codereview.Root(p)
+		root, err := listRoot(p)
 		if err != nil {
 			return err
 		}
 		roots = append(roots, root)
 	}
-	_, err := settings.Update(func(st *settings.Settings) { st.Repos = append(st.Repos, roots...) })
-	return err
+	if _, err := settings.Update(func(st *settings.Settings) { st.Repos = append(st.Repos, roots...) }); err != nil {
+		return err
+	}
+	for _, root := range roots {
+		if codereview.IsRepo(root) {
+			continue
+		}
+		if _, ok := codereview.Snapshot(root); !ok {
+			if _, err := codereview.TakeSnapshot(root); err != nil {
+				return fmt.Errorf("added %s, but couldn't start tracking it: %w", filepath.Base(root), err)
+			}
+		}
+	}
+	return nil
 }
 
 // RemoveRepo takes a repo off the list; nothing on disk changes.
@@ -178,7 +210,7 @@ func (s *CodeReviewService) RemoveRepo(path string) error {
 func (s *CodeReviewService) Open(path, base string) (*CodeSession, error) {
 	root, err := codereview.Root(path)
 	if err != nil {
-		return nil, err
+		return s.openFolder(path)
 	}
 	branch := codereview.Branch(root)
 	rules := rulesFor(root)
@@ -310,4 +342,34 @@ func (s *CodeReviewService) Start(root, base string) (*review.Review, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+func (s *CodeReviewService) openFolder(path string) (*CodeSession, error) {
+	root, err := codereview.FolderRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	files, err := codereview.Changes(root, codereview.SnapshotBase)
+	if err != nil {
+		return nil, err
+	}
+	if files == nil {
+		files = []codereview.FileChange{}
+	}
+	cs := &CodeSession{Root: root, Name: filepath.Base(root), Folder: true, MergeBase: codereview.SnapshotBase,
+		Files: files, Candidates: []string{}}
+	if info, ok := codereview.Snapshot(root); ok {
+		cs.Snapshot = &info
+	}
+	return cs, nil
+}
+
+// TakeSnapshot makes the folder's current files the baseline its code
+// review compares with.
+func (s *CodeReviewService) TakeSnapshot(root string) (codereview.SnapshotInfo, error) {
+	r, err := codereview.FolderRoot(root)
+	if err != nil {
+		return codereview.SnapshotInfo{}, err
+	}
+	return codereview.TakeSnapshot(r)
 }

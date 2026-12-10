@@ -9,8 +9,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/jakobluthman95/dogumentor/internal/connect"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
-	"github.com/jakobluthman95/dogumentor/internal/mcpserve"
 	"github.com/jakobluthman95/dogumentor/internal/render"
 	"github.com/jakobluthman95/dogumentor/internal/setup"
 )
@@ -60,7 +60,7 @@ func main() {
 			application.NewService(&HistoryService{dir: dir}),
 			application.NewService(reviews),
 			application.NewService(&CodeReviewService{dir: dir, reviews: reviews}),
-			application.NewService(&SetupService{dir: dir, plans: newPlans[*mcpserve.InstallPlan]()}),
+			application.NewService(&SetupService{dir: dir, plans: newPlans[*connect.Plan]()}),
 			application.NewService(&watcher{dir: dir}),
 		},
 		Assets: application.AssetOptions{Handler: mux},

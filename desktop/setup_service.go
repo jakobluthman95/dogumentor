@@ -6,17 +6,18 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/jakobluthman95/dogumentor/internal/connect"
 	"github.com/jakobluthman95/dogumentor/internal/guide"
-	"github.com/jakobluthman95/dogumentor/internal/mcpserve"
 	"github.com/jakobluthman95/dogumentor/internal/render"
 	"github.com/jakobluthman95/dogumentor/internal/setup"
 )
 
-// SetupService backs the Setup page (the same checks as dgm doctor, and
-// connecting agents through dgm mcp install) and the Help view.
+// SetupService backs the Setup page and first-run setup (the same checks as
+// dgm doctor, installing dgm, connecting agents as dgm connect does) and the
+// Help view.
 type SetupService struct {
 	dir   string
-	plans *plans[*mcpserve.InstallPlan]
+	plans *plans[*connect.Plan]
 }
 
 // HelpPage is one guide, rendered.
@@ -26,16 +27,14 @@ type HelpPage struct {
 	HTML  string `json:"html"`
 }
 
-// ConnectPlanView is a previewed agent connection.
+// ConnectPlanView is a previewed connection (or disconnection) of an agent.
 type ConnectPlanView struct {
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Kind    string   `json:"kind"`
-	Path    string   `json:"path"`
-	Diff    string   `json:"diff"`
-	Command []string `json:"command"`
-	Snippet string   `json:"snippet"`
-	Note    string   `json:"note"`
+	ID     string         `json:"id"`
+	Agent  string         `json:"agent"`
+	Label  string         `json:"label"`
+	Remove bool           `json:"remove"`
+	Steps  []connect.Step `json:"steps"`
+	Hints  []string       `json:"hints"`
 }
 
 func (s *SetupService) Checks() []setup.Check { return setup.Checks(s.dir) }
@@ -54,58 +53,66 @@ func dgmCLI() (string, error) {
 			return p, nil
 		}
 	}
-	return "", errors.New("the dgm command isn't installed; agents need it to talk to Dogumentor (see Help → Setup)")
+	return "", errors.New("the dgm command isn't installed yet; agents need it to talk to Dogumentor (Setup installs it)")
 }
 
-// Agents lists the agents Dogumentor can connect to, and which already are.
-func (s *SetupService) Agents() ([]mcpserve.ClientStatus, error) {
+func (s *SetupService) connectOptions(takePlan bool) (connect.Options, error) {
 	exe, err := dgmCLI()
 	if err != nil {
-		return nil, err
+		return connect.Options{}, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, err
+		return connect.Options{}, err
 	}
-	return mcpserve.Statuses(exe, home), nil
+	return connect.Options{Home: home, Exe: exe, DocsDir: s.dir, TakePlan: takePlan}, nil
 }
 
-// PlanConnect previews connecting an agent, without writing anything.
-func (s *SetupService) PlanConnect(client string) (ConnectPlanView, error) {
-	exe, err := dgmCLI()
+// Agents lists every agent and how far it's connected.
+func (s *SetupService) Agents() ([]connect.Status, error) {
+	o, err := s.connectOptions(false)
+	if err != nil {
+		return nil, err
+	}
+	return connect.Statuses(o), nil
+}
+
+// PlanConnect previews connecting an agent (or disconnecting it), without
+// writing anything.
+func (s *SetupService) PlanConnect(agent string, remove, takePlan bool) (ConnectPlanView, error) {
+	o, err := s.connectOptions(takePlan)
 	if err != nil {
 		return ConnectPlanView{}, err
 	}
-	home, err := os.UserHomeDir()
+	var p *connect.Plan
+	if remove {
+		p, err = connect.PlanDisconnect(agent, o)
+	} else {
+		p, err = connect.PlanConnect(agent, o)
+	}
 	if err != nil {
 		return ConnectPlanView{}, err
 	}
-	p, err := mcpserve.PlanInstall(client, exe, home, false)
-	if err != nil {
-		return ConnectPlanView{}, err
+	v := ConnectPlanView{Agent: p.Agent, Label: p.Label, Remove: p.Remove, Steps: p.Steps, Hints: p.Hints}
+	for i := range v.Steps {
+		v.Steps[i].Diff = plain(v.Steps[i].Diff)
 	}
-	v := ConnectPlanView{
-		Label:   p.Label,
-		Kind:    p.Kind,
-		Path:    p.Path,
-		Diff:    plain(p.Diff),
-		Command: p.Command,
-		Snippet: p.Snippet,
-		Note:    p.Note,
+	if v.Hints == nil {
+		v.Hints = []string{}
 	}
-	if p.Kind == mcpserve.PlanFile || p.Kind == mcpserve.PlanCommand {
+	if p.Changes() {
 		v.ID = s.plans.put(p)
 	}
 	return v, nil
 }
 
-// ApplyConnect carries out a previewed connection once.
-func (s *SetupService) ApplyConnect(id string) (string, error) {
+// ApplyConnect carries out a previewed plan once.
+func (s *SetupService) ApplyConnect(id string) ([]string, error) {
 	p, err := s.plans.take(id)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return mcpserve.ApplyInstall(p)
+	return connect.Apply(p)
 }
 
 // HelpTopics lists the guides.
