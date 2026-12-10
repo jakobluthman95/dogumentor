@@ -2,6 +2,7 @@ package mcpserve
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -76,10 +77,12 @@ type ReadIn struct {
 }
 
 type ReadOut struct {
-	Path    string `json:"path"`
-	Title   string `json:"title"`
-	Content string `json:"content" jsonschema:"the whole file, agent index (frontmatter) included"`
-	Note    string `json:"note,omitempty"`
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	Content  string `json:"content" jsonschema:"the whole file, agent index (frontmatter) included"`
+	Hash     string `json:"hash" jsonschema:"pass to update_doc as base_hash"`
+	Editable bool   `json:"editable" jsonschema:"whether update_doc accepts this doc (created through Dogumentor)"`
+	Note     string `json:"note,omitempty"`
 }
 
 type Empty struct{}
@@ -102,7 +105,8 @@ func (s *Server) register(srv *mcp.Server) {
 	}, learn(s, s.waitForReview))
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "review_code",
-		Description: "Open your code changes (the working tree compared with the base branch, like a pull request) in the " +
+		Description: "Open your code changes (the working tree compared with the base branch, like a pull request; a folder " +
+			"that isn't a git repo is compared with the snapshot taken when its plan was approved) in the " +
 			"Dogumentor app for the user to review line by line. Returns a review ID at once; call wait_for_review " +
 			"for the decision and the comments, each with file, lines and the code it refers to.",
 	}, learn(s, s.reviewCode))
@@ -116,9 +120,11 @@ func (s *Server) register(srv *mcp.Server) {
 			"and each doc's summary, status, PR and caveats. Read-only.",
 	}, learn(s, s.findDocs))
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "read_doc",
-		Description: "Read one doc from the docs folder. Read-only; paths outside the docs folder are refused.",
+		Name: "read_doc",
+		Description: "Read one doc from the docs folder. Read-only; paths outside the docs folder are refused. " +
+			"Returns a hash to pass to update_doc, and whether update_doc accepts the doc.",
 	}, learn(s, s.readDoc))
+	s.registerDocTools(srv)
 }
 
 // learn records which client calls, for newer clients that send it with
@@ -171,6 +177,10 @@ func (s *Server) reviewPlan(ctx context.Context, _ *mcp.CallToolRequest, in Revi
 		r.Previous = prev.Content
 		r.PrevID = prev.ID
 		r.Round = max(prev.Round, 1) + 1
+	} else {
+		info := s.info()
+		r.Agent, r.Client, r.Cwd = info.ID, info.Client, info.Cwd
+		review.LinkPlan(s.dir, r, time.Now())
 	}
 	return s.start(ctx, r)
 }
@@ -185,7 +195,11 @@ func (s *Server) reviewCode(ctx context.Context, _ *mcp.CallToolRequest, in Revi
 		return nil, StartedOut{}, err
 	}
 	review.LinkRound(s.dir, r)
-	return s.start(ctx, r)
+	res, out, err := s.start(ctx, r)
+	if err == nil && r.Folder {
+		out.Note = joinNotes("This folder isn't a git repo, so it's compared with "+r.Base+".", out.Note)
+	}
+	return res, out, err
 }
 
 func (s *Server) start(ctx context.Context, r *review.Review) (*mcp.CallToolResult, StartedOut, error) {
@@ -221,13 +235,17 @@ func (s *Server) waitForReview(ctx context.Context, _ *mcp.CallToolRequest, in W
 		out.Note = joinNotes("The user hasn't decided yet. Call wait_for_review again.", out.Note)
 	default:
 		out.Feedback = review.Feedback(r)
+		if r.Kind == review.Plan && r.Decision == review.Changes {
+			out.Note = joinNotes("Revise the plan, then call review_plan with previous_review_id: \""+r.ID+"\" so the user sees what changed.", out.Note)
+		}
 	}
-	return nil, out, nil
+	return withImages(s.dir, out, r), out, nil
 }
 
 func (s *Server) pendingReviews(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, PendingOut, error) {
 	got := review.TakeInbox(s.dir, []string{review.TargetAgent + s.agentID}, time.Now())
-	return nil, PendingOut{Count: len(got), Reviews: review.InboxText(got)}, nil
+	out := PendingOut{Count: len(got), Reviews: review.InboxText(got)}
+	return withImages(s.dir, out, got...), out, nil
 }
 
 func (s *Server) findDocs(_ context.Context, _ *mcp.CallToolRequest, in FindIn) (*mcp.CallToolResult, FindOut, error) {
@@ -262,7 +280,8 @@ func (s *Server) readDoc(_ context.Context, _ *mcp.CallToolRequest, in ReadIn) (
 	if err != nil {
 		return nil, ReadOut{}, err
 	}
-	return nil, ReadOut{Path: rel, Title: docs.Title(rel, content), Content: string(content), Note: s.note()}, nil
+	return nil, ReadOut{Path: rel, Title: docs.Title(rel, content), Content: string(content),
+		Hash: docs.HashBytes(content), Editable: docs.IsCreated(s.dir, rel), Note: s.note()}, nil
 }
 
 func joinNotes(notes ...string) string {
@@ -273,4 +292,27 @@ func joinNotes(notes ...string) string {
 		}
 	}
 	return strings.Join(out, " ")
+}
+
+// withImages returns a result carrying the images attached to the reviews'
+// comments, next to the usual JSON text, so agents see them without file
+// access. Nil when there are none.
+func withImages(dir string, out any, reviews ...*review.Review) *mcp.CallToolResult {
+	var images []mcp.Content
+	total := 0
+	for _, r := range reviews {
+		for _, a := range review.Images(r) {
+			b, typ, err := review.ReadAttachment(dir, r.ID, a.File)
+			if err != nil || total+len(b) > 20<<20 {
+				continue
+			}
+			total += len(b)
+			images = append(images, &mcp.ImageContent{Data: b, MIMEType: typ})
+		}
+	}
+	if len(images) == 0 {
+		return nil
+	}
+	text, _ := json.Marshal(out)
+	return &mcp.CallToolResult{Content: append([]mcp.Content{&mcp.TextContent{Text: string(text)}}, images...)}
 }
