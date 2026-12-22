@@ -23,12 +23,13 @@ type Props = {
   section: Section;
   onSection: (s: Section) => void;
   badges: Partial<Record<Section, number>>;
+  badgeNotes?: Partial<Record<Section, string[]>>;
   page: "help" | "setup" | "settings" | null;
   setupProblems: number;
   onOpenPage: (page: "help" | "setup" | "settings") => void;
 };
 
-export function ActivityRail({ section, onSection, badges, page, setupProblems, onOpenPage }: Props) {
+export function ActivityRail({ section, onSection, badges, badgeNotes, page, setupProblems, onOpenPage }: Props) {
   return (
     <nav
       aria-label="Sections"
@@ -40,6 +41,7 @@ export function ActivityRail({ section, onSection, badges, page, setupProblems, 
           label={`${s.label} (${s.key})`}
           active={section === s.id && page === null}
           badge={badges[s.id]}
+          notes={badgeNotes?.[s.id]}
           onClick={() => onSection(s.id)}
           onHover={s.id === "boards" ? preloadExcalidraw : undefined}
         >
@@ -65,6 +67,7 @@ function RailButton({
   label,
   active,
   badge,
+  notes,
   dot,
   onClick,
   onHover,
@@ -73,6 +76,7 @@ function RailButton({
   label: string;
   active: boolean;
   badge?: number;
+  notes?: string[];
   dot?: boolean;
   onClick: () => void;
   onHover?: () => void;
@@ -86,7 +90,7 @@ function RailButton({
           onClick={onClick}
           onPointerEnter={onHover}
           onFocus={onHover}
-          aria-label={label}
+          aria-label={[label, ...(notes ?? [])].join(", ")}
           aria-current={active ? "page" : undefined}
           className={cn(
             "no-drag text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground relative flex size-9 items-center justify-center rounded-lg transition-colors",
@@ -103,7 +107,14 @@ function RailButton({
           {dot && <span className="bg-destructive absolute top-1 right-1 size-2 rounded-full" />}
         </button>
       </TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      <TooltipContent side="right" className="grid">
+        <span>{label}</span>
+        {notes?.map((n) => (
+          <span key={n} className="opacity-80">
+            {n}
+          </span>
+        ))}
+      </TooltipContent>
     </Tooltip>
   );
 }

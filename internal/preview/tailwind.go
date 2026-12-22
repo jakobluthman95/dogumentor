@@ -32,17 +32,11 @@ type Styles struct {
 
 var configNames = []string{"tailwind.config.ts", "tailwind.config.js", "tailwind.config.cjs", "tailwind.config.mjs", "tailwind.config.mts", "tailwind.config.cts"}
 
-// FindStyles walks up from the changed file (or from app, the folder
-// whose styles apply, for shared packages) to the repo root and finds the
+// FindStyles walks up from the changed file to the repo root and finds the
 // Tailwind setup that applies to it.
-func FindStyles(root, file, app, globalCSS string) (*Styles, error) {
+func FindStyles(root, file string) (*Styles, error) {
 	root = filepath.Clean(root)
 	dir := filepath.Dir(filepath.Join(root, file))
-	if app != "" {
-		if abs, ok := inside(root, app); ok {
-			dir = abs
-		}
-	}
 	for {
 		st := &Styles{ConfigDir: dir}
 		for _, n := range configNames {
@@ -66,14 +60,7 @@ func FindStyles(root, file, app, globalCSS string) (*Styles, error) {
 			} else {
 				st.CLI = filepath.Join(pkg, "lib", "cli.js")
 			}
-			if globalCSS != "" {
-				if abs, ok := inside(root, globalCSS); ok {
-					st.GlobalCSS = abs
-				}
-			}
-			if st.GlobalCSS == "" {
-				st.GlobalCSS = findGlobalCSS(dir)
-			}
+			st.GlobalCSS = findGlobalCSS(dir)
 			return st, nil
 		}
 		if dir == root || len(dir) <= len(root) {

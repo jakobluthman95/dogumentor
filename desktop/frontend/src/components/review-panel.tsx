@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronRight, Copy, History, Loader2, MessageSquare, Pencil, Send, Trash2, X } from "lucide-react";
+import { TargetName, TargetOptions } from "@/components/target-options";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -7,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Decision, Kind, Origin, type Attachment, type Comment, type Review, type Target } from "@/lib/api";
 import { CommentEditor, ImageThumb } from "@/components/comment-editor";
@@ -202,14 +203,10 @@ export function ReviewPanel(props: Props) {
             <Label className="text-muted-foreground text-xs font-normal">Send to</Label>
             <Select value={target} onValueChange={setTarget}>
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>{chosen && <TargetName target={chosen} />}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {targets.map((t) => (
-                  <SelectItem key={t.id || anyAgent} value={t.id || anyAgent}>
-                    {t.label}
-                  </SelectItem>
-                ))}
+                <TargetOptions targets={targets} anyValue={anyAgent} />
               </SelectContent>
             </Select>
             {chosen && <p className="text-muted-foreground text-xs">Arrives {chosen.delivery}.</p>}

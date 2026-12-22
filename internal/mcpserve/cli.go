@@ -17,7 +17,7 @@ const usage = `Usage:
 
 Clients: %s
 
-Tools: review_doc, review_plan, review_code, preview_document, wait_for_review, pending_reviews
+Tools: review_doc, review_plan, review_code, wait_for_review, pending_reviews
 (reviews in the desktop app); find_docs, read_doc and check_doc (read-only);
 new_doc and update_doc (write docs; update_doc only changes docs created through
 Dogumentor). The server never writes to Notion or gists.

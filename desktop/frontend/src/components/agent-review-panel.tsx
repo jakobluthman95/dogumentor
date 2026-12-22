@@ -1,38 +1,40 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { MultiFileDiff, type FileDiffOptions } from "@pierre/diffs/react";
 import {
   Bot,
   Check,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   CircleDot,
   CircleX,
-  ClipboardCopy,
   Copy,
   FileText,
   Lightbulb,
   Loader2,
-  Plus,
   Search,
   ShieldAlert,
-  Square,
   Undo2,
-  UserCheck,
   UserPen,
   Wand2,
   Wrench,
   X,
 } from "lucide-react";
+import { TargetName, TargetOptions } from "@/components/target-options";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AskToFixDialog } from "@/components/ask-to-fix";
+import { InlineCode } from "@/components/inline-code";
 import { Pre } from "@/components/pre";
 import { ResolveControls } from "@/components/resolve-finding";
+import { PersonChecks, reviewFindings, StandingCard } from "@/components/review-standing";
 import { RepoInstructionsDialog, useRepoInstructions } from "@/components/repo-review-instructions";
 import {
   errorMessage,
@@ -43,6 +45,7 @@ import {
   type CodeSession,
   type Finding,
   type ReviewStep,
+  type Standing,
   type StaticFinding,
   type Target,
 } from "@/lib/api";
@@ -66,6 +69,10 @@ const riskClass: Record<string, string> = {
 };
 
 const severities = ["critical", "high", "medium", "low"];
+
+const bySeverity = (a: Finding, b: Finding) => severities.indexOf(a.severity) - severities.indexOf(b.severity);
+
+const findingAnchor = (job: string, finding: string) => `finding-${job}-${finding}`;
 
 const severityClass: Record<string, string> = {
   critical: "bg-danger text-white border-danger",
@@ -106,65 +113,82 @@ export function AgentReviewPanel({
   onFilesChanged: () => void;
   onClose: () => void;
 }) {
-  const [jobs, setJobs] = useState<AgentReview[] | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [standing, setStanding] = useState<Standing | null>(null);
+  const [starting, setStarting] = useState<"changes" | "full" | null>(null);
+  const filesChanged = useRef(onFilesChanged);
+  filesChanged.current = onFilesChanged;
 
   const load = useCallback(
     () =>
-      PRService.AgentReviews(session.root)
-        .then((j) => setJobs((j ?? []).filter((x): x is AgentReview => !!x)))
-        .catch(() => setJobs([])),
-    [session.root],
+      PRService.ReviewStanding(session.root, session.base.ref)
+        .then((s) => setStanding(s))
+        .catch((err) => {
+          toast.error(errorMessage(err));
+          setStanding((s) => s ?? ({ state: "none", review: null, changed: [] } as Standing));
+        }),
+    [session],
   );
   useEffect(() => {
     load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
   }, [load]);
 
-  const job = !starting ? (jobs?.[0] ?? null) : null;
-  const live = job?.status === "requested" || job?.status === "reviewing";
+  const job = standing?.review ?? null;
+  const live = standing?.state === "working";
   useEffect(() => {
     if (!live) return;
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, [live, load]);
 
-  const [lastStatus, setLastStatus] = useState<string | null>(null);
+  const waitingForFix = standing?.state === "findings" && !!job && reviewFindings(job).some((f) => f.asked && !f.resolution);
   useEffect(() => {
-    if (!job) return;
-    if (lastStatus && lastStatus !== "done" && job.status === "done") {
+    if (!waitingForFix) return;
+    const t = setInterval(load, 10_000);
+    return () => clearInterval(t);
+  }, [waitingForFix, load]);
+
+  const changedKey = standing && !live ? (standing.changed ?? []).join("\n") : null;
+  const seenChanges = useRef<string | null>(null);
+  useEffect(() => {
+    if (changedKey === null) return;
+    if (seenChanges.current !== null && seenChanges.current !== changedKey) filesChanged.current();
+    seenChanges.current = changedKey;
+  }, [changedKey]);
+
+  const last = useRef<{ id: string; live: boolean } | null>(null);
+  useEffect(() => {
+    if (job && !live && last.current?.live && last.current.id === job.id) {
       toast.success("The agent's verdict is in", { description: recommendationInfo[job.verdict?.recommendation ?? ""]?.label });
     }
-    setLastStatus(job.status);
-  }, [job, lastStatus]);
+    last.current = job ? { id: job.id, live } : null;
+  }, [job, live]);
 
   return (
     <aside className="bg-background flex w-[28rem] shrink-0 flex-col border-l">
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <Bot className="text-muted-foreground size-4" />
         <span className="text-sm font-medium">Agent review</span>
-        {job && (
-          <Button variant="ghost" size="sm" className="ml-auto h-7" onClick={() => setStarting(true)}>
-            <Plus />
-            New review
-          </Button>
-        )}
-        <Button variant="ghost" size="icon-sm" className={job ? "" : "ml-auto"} onClick={onClose} aria-label="Close agent review">
+        <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={onClose} aria-label="Close agent review">
           <X />
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        {jobs === null ? (
+        {standing === null ? (
           <Loader2 className="text-muted-foreground m-4 animate-spin" />
-        ) : job ? (
-          <JobView job={job} onJump={onJump} onChanged={load} onFilesChanged={onFilesChanged} />
+        ) : job && (live || !starting) ? (
+          <JobView standing={standing} job={job} onJump={onJump} onChanged={load} onFilesChanged={onFilesChanged} onReview={(only) => setStarting(only ? "changes" : "full")} />
         ) : (
           <StartForm
             session={session}
             targets={targets}
-            onCancel={jobs.length > 0 ? () => setStarting(false) : undefined}
+            changed={starting === "changes" ? (standing.changed ?? []) : null}
+            again={!!job}
+            onCancel={job ? () => setStarting(null) : undefined}
             onStarted={async () => {
               await load();
-              setStarting(false);
+              setStarting(null);
             }}
           />
         )}
@@ -176,11 +200,15 @@ export function AgentReviewPanel({
 function StartForm({
   session,
   targets,
+  changed,
+  again,
   onStarted,
   onCancel,
 }: {
   session: CodeSession;
   targets: Target[];
+  changed: string[] | null;
+  again: boolean;
   onStarted: () => void;
   onCancel?: () => void;
 }) {
@@ -199,6 +227,7 @@ function StartForm({
   }, [session.root, ids]);
   const first = reachable[0]?.id;
   const target = picked ?? (first && !authors.includes(first) ? first : copyTarget);
+  const chosen = reachable.find((t) => t.id === target);
   const mayBeAuthor = authors.includes(target);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -217,7 +246,7 @@ function StartForm({
   async function start() {
     setBusy(true);
     try {
-      const res = await PRService.StartAgentReview(session.root, session.base.ref, note, target === copyTarget ? "" : target);
+      const res = await PRService.StartAgentReview(session.root, session.base.ref, note, target === copyTarget ? "" : target, !!changed);
       if (!res) return;
       if (res.delivery) {
         toast.success(res.delivery);
@@ -239,6 +268,14 @@ function StartForm({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 p-4 text-sm">
+      {again && (
+        <p className="border-info/30 bg-info/10 rounded-md border px-3 py-2">
+          {changed
+            ? `Reviews only the ${changed.length === 1 ? "file" : `${changed.length} files`} changed since the last review. `
+            : "Reviews every file again. "}
+          The agent gets the earlier findings with your comments, so it doesn&apos;t report what you&apos;ve resolved.
+        </p>
+      )}
       <p className="text-muted-foreground">
         An agent reviews these changes against <b className="text-foreground">{session.base.ref}</b> and the
         repo&apos;s review instructions (<code>.github/copilot-instructions.md</code> and similar). You can follow
@@ -265,7 +302,7 @@ function StartForm({
           id="agent-review-note"
           rows={3}
           value={note}
-          placeholder="Such as: check the migration can be rolled back"
+          placeholder="Something to look at more closely"
           onChange={(e) => setNote(e.target.value)}
         />
         <span className="text-muted-foreground text-xs">Your notes for this review come before all other instructions.</span>
@@ -276,14 +313,12 @@ function StartForm({
         </label>
         <Select value={target} onValueChange={setPicked}>
           <SelectTrigger id="agent-review-target" className="w-full" aria-describedby="agent-review-target-help">
-            <SelectValue />
+            <SelectValue>
+              {chosen ? <TargetName target={chosen} /> : "Copy the request (paste it into a new session)"}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {reachable.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                {t.label}
-              </SelectItem>
-            ))}
+            <TargetOptions targets={reachable} authors={authors} />
             <SelectItem value={copyTarget}>Copy the request (paste it into a new session)</SelectItem>
           </SelectContent>
         </Select>
@@ -325,11 +360,15 @@ function StartForm({
 }
 
 function JobView({
+  standing,
   job,
   onJump,
   onChanged,
   onFilesChanged,
+  onReview,
 }: {
+  standing: Standing;
+  onReview: (onlyChanges: boolean) => void;
   job: AgentReview;
   onJump: (file: string, line?: number) => void;
   onChanged: () => void;
@@ -347,8 +386,31 @@ function JobView({
     }
   }
 
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 p-4 text-sm">
+  async function copySummary() {
+    try {
+      await navigator.clipboard.writeText(await PRService.AgentReviewSummary(job.id));
+      toast.success("Copied the summary as Markdown. Dogumentor doesn't post it anywhere.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
+
+  const at = useRef("");
+  function next() {
+    const open = reviewFindings(job)
+      .filter((f) => !f.resolution)
+      .sort(bySeverity);
+    const f = open[(open.findIndex((x) => x.id === at.current) + 1) % open.length];
+    if (!f) return;
+    at.current = f.id;
+    onJump(f.file, f.startLine);
+    const card = document.getElementById(findingAnchor(job.id, f.id));
+    card?.scrollIntoView({ block: "start" });
+    card?.focus({ preventScroll: true });
+  }
+
+  const about = (
+    <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 rounded-lg border p-3">
         <div className="flex items-center gap-2">
           {live ? <Loader2 className="text-info size-4 animate-spin" /> : job.status === "done" ? <CircleCheck className="text-success size-4" /> : <CircleX className="text-muted-foreground size-4" />}
@@ -407,9 +469,35 @@ function JobView({
       <ReviewProgress job={job} steps={steps} />
 
       {steps.length > 0 && <Timeline steps={steps} live={live} onJump={onJump} />}
+    </>
+  );
 
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 p-4 text-sm">
+      {live ? (
+        about
+      ) : (
+        <StandingCard
+          standing={standing}
+          recommendation={recommendationInfo[job.verdict?.recommendation ?? ""]?.label ?? ""}
+          onNext={next}
+          onReview={onReview}
+          onCopy={copySummary}
+          onJump={onJump}
+        />
+      )}
+      <PersonChecks job={job} onChanged={onChanged} />
       {job.verdict && (
         <VerdictView job={job} onJump={onJump} onChanged={onChanged} onFilesChanged={onFilesChanged} />
+      )}
+      {!live && (
+        <Collapsible>
+          <CollapsibleTrigger className="group hover:text-foreground text-muted-foreground flex items-center gap-1.5 font-medium">
+            <ChevronRight className="size-4 transition-transform group-data-[state=open]:rotate-90" />
+            How the agent reviewed ({steps.length} {steps.length === 1 ? "check" : "checks"})
+          </CollapsibleTrigger>
+          <CollapsibleContent className="grid grid-cols-[minmax(0,1fr)] gap-4 pt-3">{about}</CollapsibleContent>
+        </Collapsible>
       )}
       {!job.verdict && (job.static?.length ?? 0) > 0 && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -443,6 +531,20 @@ function YourInstructionsLine({ root }: { root: string }) {
   );
 }
 
+const quietAfter = 30_000;
+
+// useQuiet says when nothing has been reported for a while since a time.
+function useQuiet(since: string) {
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    setQuiet(false);
+    if (!since) return;
+    const t = setTimeout(() => setQuiet(true), Math.max(0, Date.parse(since) + quietAfter - Date.now()));
+    return () => clearTimeout(t);
+  }, [since]);
+  return quiet;
+}
+
 type PhaseState = "waiting" | "pending" | "active" | "complete" | "stopped";
 
 const phaseIndex: Record<string, number> = { instructions: 0, review: 1, verdict: 2 };
@@ -454,6 +556,7 @@ function ReviewProgress({ job, steps }: { job: AgentReview; steps: ReviewStep[] 
     : new Set(steps.map((s) => s.file).filter((f) => f && files.includes(f))).size;
   const total = files.length;
   const repoFiles = job.instructions?.length ?? 0;
+  const quiet = useQuiet(job.status === "reviewing" && job.phase === "instructions" ? String(job.started ?? "") : "");
 
   let current = job.phase ? (phaseIndex[job.phase] ?? 0) : steps.length > 0 ? 1 : 0;
   if (job.status === "done") current = 3;
@@ -465,11 +568,11 @@ function ReviewProgress({ job, steps }: { job: AgentReview; steps: ReviewStep[] 
   const items: { label: string; detail: string; progress?: number }[] = [
     {
       label: "Reading instructions",
-      detail: waiting ? "Waiting for the agent to pick up the request" : sources.join(", ").replace(/^./, (c) => c.toUpperCase()),
+      detail: waiting ? "Waiting for the agent to pick up the request" : quiet ? "Nothing reported yet. The agent may already be reviewing." : sources.join(", ").replace(/^./, (c) => c.toUpperCase()),
     },
     {
       label: "Review in progress",
-      detail: `${Math.min(reviewedFiles, total)} of ${total} ${total === 1 ? "file" : "files"} · ${steps.length} ${steps.length === 1 ? "check" : "checks"}`,
+      detail: `${current === 1 && job.now ? `Now: ${job.now.split("/").pop()} · ` : ""}${Math.min(reviewedFiles, total)} of ${total} ${total === 1 ? "file" : "files"} · ${steps.length} ${steps.length === 1 ? "check" : "checks"}`,
       progress: total ? Math.min(reviewedFiles, total) / total : undefined,
     },
     {
@@ -581,7 +684,9 @@ function Timeline({ steps, live, onJump }: { steps: ReviewStep[]; live: boolean;
                   className="hover:bg-accent grid w-full grid-cols-[minmax(0,1fr)] gap-0.5 rounded-md px-2 py-1 text-left"
                   onClick={() => s.file && onJump(s.file, s.startLine)}
                 >
-                  <span className="line-clamp-2">{s.what}</span>
+                  <span className="line-clamp-2">
+                    <InlineCode text={s.what} />
+                  </span>
                   <span className="text-muted-foreground truncate font-mono text-[11px]">
                     {where(s.file, s.startLine, s.endLine)} · {relativeTime(s.at)}
                   </span>
@@ -631,83 +736,17 @@ function VerdictView({
   onFilesChanged: () => void;
 }) {
   const v = job.verdict!;
-  const info = recommendationInfo[v.recommendation] ?? recommendationInfo.needs_closer_look;
   const findings = (v.findings ?? []).filter((f): f is Finding => !!f);
   const sorted = [...findings].sort(
-    (a, b) => Number(!!a.resolution) - Number(!!b.resolution) || severities.indexOf(a.severity) - severities.indexOf(b.severity),
+    (a, b) => Number(!!a.resolution) - Number(!!b.resolution) || bySeverity(a, b),
   );
   const resolvedCount = findings.filter((f) => f.resolution).length;
   const notes = new Map((v.static ?? []).map((n) => [n!.id, n!]));
   const [applied, setApplied] = useState<{ finding: Finding; result: Applied } | null>(null);
-  const checks = (v.risk?.humanChecks ?? []).filter(Boolean) as string[];
   const skipped = (v.coverage?.skipped ?? []).filter((x): x is NonNullable<typeof x> => !!x);
-
-  async function copySummary() {
-    try {
-      await navigator.clipboard.writeText(await PRService.AgentReviewSummary(job.id));
-      toast.success("Copied the summary as Markdown. Dogumentor doesn't post it anywhere.");
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  }
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3", info.className)}>
-        <div className="flex items-center gap-2 font-semibold">
-          <info.icon className="size-4" />
-          {info.label}
-          {v.byAuthor && (
-            <Badge
-              variant="outline"
-              className="border-warning/40 text-warning ml-auto"
-              title="The agent says it wrote some of these changes itself. Consider a second review in a new session."
-            >
-              <UserPen />
-              Reviewed by its author
-            </Badge>
-          )}
-        </div>
-        <p className="text-foreground">{v.reason}</p>
-        {v.byAuthor && (
-          <p className="text-muted-foreground text-xs">
-            The agent wrote some of these changes itself, so it may have missed its own mistakes. For a second opinion,
-            start a new review in another session.
-          </p>
-        )}
-      </div>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-        <span className="font-medium">Overview</span>
-        <p className="text-muted-foreground whitespace-pre-wrap">{v.overview}</p>
-      </div>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3">
-        <div className="flex items-center gap-2">
-          <span className="font-medium">Risk</span>
-          <Badge variant="outline" className={cn("capitalize", riskClass[v.risk?.level ?? ""])}>
-            {v.risk?.level}
-          </Badge>
-        </div>
-        <p className="text-muted-foreground">{v.risk?.reason}</p>
-        {checks.length > 0 && (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-            <span className="flex items-center gap-1.5 text-xs font-medium">
-              <UserCheck className="size-3.5" />
-              For a person to check
-            </span>
-            <ul className="grid gap-1">
-              {checks.map((c) => (
-                <li key={c} className="flex items-start gap-2">
-                  <Square className="text-muted-foreground mt-1 size-3 shrink-0" />
-                  <span>{c}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <span className="font-medium">
           {sorted.length === 0 ? "No findings" : `${sorted.length} ${sorted.length === 1 ? "finding" : "findings"}`}
@@ -733,11 +772,31 @@ function VerdictView({
         ))}
       </div>
 
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+        <span className="font-medium">Overview</span>
+        <p className="text-muted-foreground whitespace-pre-wrap">
+          <InlineCode text={v.overview} />
+        </p>
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3">
+        <div className="flex items-center gap-2">
+          <span className="font-medium">Risk</span>
+          <Badge variant="outline" className={cn("capitalize", riskClass[v.risk?.level ?? ""])}>
+            {v.risk?.level}
+          </Badge>
+        </div>
+        <p className="text-muted-foreground">
+          <InlineCode text={v.risk?.reason} />
+        </p>
+      </div>
+
       <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
         <span className="font-medium">Coverage</span>
         <span className="text-muted-foreground">
           Reviewed {v.coverage?.reviewed ?? 0} of {v.coverage?.total ?? 0} files
           {(job.excluded?.length ?? 0) > 0 && `, and left out ${job.excluded!.length} lock or generated files`}.
+          {(job.unchanged?.length ?? 0) > 0 && ` ${job.unchanged!.length} more reviewed earlier and unchanged since.`}
         </span>
         {skipped.length > 0 && (
           <ul className="grid gap-1 text-xs">
@@ -759,13 +818,6 @@ function VerdictView({
           <StaticList items={job.static!} notes={notes} onJump={onJump} />
         </div>
       )}
-
-      <div>
-        <Button variant="outline" size="sm" onClick={copySummary}>
-          <ClipboardCopy />
-          Copy as GitHub summary
-        </Button>
-      </div>
 
       <AppliedDialog
         job={job}
@@ -801,6 +853,7 @@ function FindingCard({
   const isApplied = !!s?.applied;
   const r = f.resolution;
   const [expanded, setExpanded] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   async function apply() {
     setBusy(true);
@@ -828,10 +881,12 @@ function FindingCard({
   }
 
   return (
-    <article className={cn("grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3", r && "bg-muted/30")}>
+    <article id={findingAnchor(job.id, f.id)} tabIndex={-1} className={cn("focus-visible:ring-ring scroll-mt-3 outline-none focus-visible:ring-2 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border p-3", r && "bg-muted/30")}>
       <header className="grid grid-cols-[minmax(0,1fr)] gap-1">
         <div className="flex items-start gap-2">
-          <span className={cn("font-medium", r && "text-muted-foreground")}>{f.title}</span>
+          <span className={cn("font-medium", r && "text-muted-foreground")}>
+            <InlineCode text={f.title} />
+          </span>
           <Badge variant="outline" className={cn("ml-auto shrink-0 capitalize", severityClass[f.severity])}>
             {f.severity}
           </Badge>
@@ -841,6 +896,7 @@ function FindingCard({
           <button type="button" className="hover:text-foreground truncate font-mono underline-offset-2 hover:underline" onClick={() => onJump(f.file, f.startLine)}>
             {where(f.file, f.startLine, f.endLine)}
           </button>
+          {f.carried && <span className="shrink-0">· from an earlier review</span>}
           {!f.changed && <span className="shrink-0">· not on a changed line</span>}
         </div>
       </header>
@@ -849,7 +905,7 @@ function FindingCard({
           <div className="flex items-center gap-1.5 text-xs">
             <CircleCheck className="text-success size-3.5" />
             <span>
-              {r.kind === "not_needed" ? "Resolved as not needed" : "Resolved"} {relativeTime(r.at)}
+              {r.kind === "applied" ? "Fixed with the suggested change" : r.kind === "not_needed" ? "Resolved as not needed" : "Resolved"} {relativeTime(r.at)}
             </span>
             <button
               type="button"
@@ -865,14 +921,18 @@ function FindingCard({
       )}
       {(!r || expanded) && (
         <>
-          <p>{f.problem}</p>
+          <p>
+            <InlineCode text={f.problem} />
+          </p>
           <CodeExcerpt code={f.code} start={f.codeStart} from={f.startLine} to={f.endLine || f.startLine} />
           <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
             <span className="flex items-center gap-1.5 text-xs font-medium">
               <ShieldAlert className="size-3.5" />
               Why it matters
             </span>
-            <p className="text-muted-foreground">{f.why}</p>
+            <p className="text-muted-foreground">
+              <InlineCode text={f.why} />
+            </p>
             {f.standard && <p className="text-muted-foreground text-xs">Rule from {f.standard}</p>}
           </div>
           <div className="bg-muted/60 grid gap-1 rounded-md p-2">
@@ -880,7 +940,9 @@ function FindingCard({
               <Lightbulb className="size-3.5" />
               When it goes wrong
             </span>
-            <p className="text-muted-foreground">{f.when}</p>
+            <p className="text-muted-foreground">
+              <InlineCode text={f.when} />
+            </p>
           </div>
           {f.fix && (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
@@ -888,7 +950,14 @@ function FindingCard({
                 <Wrench className="size-3.5" />
                 How to fix it
               </span>
-              <p className="text-muted-foreground">{f.fix}</p>
+              <p className="text-muted-foreground">
+                <InlineCode text={f.fix} />
+              </p>
+              {!s && f.noSuggestion && (
+                <p className="text-muted-foreground text-xs">
+                  No ready-made change: <InlineCode text={f.noSuggestion} />
+                </p>
+              )}
             </div>
           )}
           {s && (
@@ -921,7 +990,36 @@ function FindingCard({
           )}
         </>
       )}
-      <ResolveControls job={job} finding={f} onChanged={onResolved} />
+      {r?.kind === "applied" ? (
+        !expanded && (
+          <div className="flex justify-end border-t pt-2">
+            <Button variant="ghost" size="sm" className="h-7" onClick={undo} disabled={busy}>
+              <Undo2 />
+              Undo
+            </Button>
+          </div>
+        )
+      ) : (
+        <ResolveControls
+          job={job}
+          finding={f}
+          onChanged={onResolved}
+          before={
+            !s && (
+              <Button variant="outline" size="sm" className="h-7" onClick={() => setAsking(true)}>
+                <Wrench />
+                {f.asked ? "Ask again…" : "Ask an agent to fix…"}
+              </Button>
+            )
+          }
+        />
+      )}
+      {!r && f.asked && (
+        <p className="text-muted-foreground text-xs">
+          Sent to {f.asked.to} {relativeTime(f.asked.at)}. When it&apos;s fixed, choose <b>Review the changes</b> at the top.
+        </p>
+      )}
+      <AskToFixDialog job={job} finding={f} open={asking} onOpenChange={setAsking} onSent={onResolved} />
     </article>
   );
 }
@@ -937,18 +1035,28 @@ function CodeExcerpt({ code, start, from, to }: { code: string; start: number; f
   const width = String(start + lines.length).length;
   return (
     <pre className="bg-muted max-w-full overflow-x-auto rounded-md py-2 font-mono text-xs leading-relaxed">
-      {lines.map((l, i) => {
-        const n = start + i;
-        const hit = n >= from && n <= to;
-        return (
-          <div key={i} className={cn("flex border-l-2 pr-3", hit ? "border-danger bg-danger/10" : "border-transparent")}>
-            <span className="text-muted-foreground w-[calc(var(--w)*1ch+1.25rem)] shrink-0 pr-3 pl-2 text-right select-none" style={{ "--w": width } as React.CSSProperties}>
-              {n}
-            </span>
-            <span className="whitespace-pre">{l || " "}</span>
-          </div>
-        );
-      })}
+      <div className="w-max min-w-full">
+        {lines.map((l, i) => {
+          const n = start + i;
+          const hit = n >= from && n <= to;
+          return (
+            <div
+              key={i}
+              className={cn(
+                "mx-1.5 flex border-x pr-3",
+                hit ? "border-warning/40 bg-warning/10" : "border-transparent",
+                hit && (n === from || i === 0) && "rounded-t-md border-t",
+                hit && (n === to || i === lines.length - 1) && "rounded-b-md border-b",
+              )}
+            >
+              <span className="text-muted-foreground w-[calc(var(--w)*1ch+1.25rem)] shrink-0 pr-3 pl-2 text-right select-none" style={{ "--w": width } as React.CSSProperties}>
+                {n}
+              </span>
+              <span className="whitespace-pre">{l || " "}</span>
+            </div>
+          );
+        })}
+      </div>
     </pre>
   );
 }

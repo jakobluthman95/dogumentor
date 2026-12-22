@@ -39,8 +39,8 @@ func TestResolveAddsRuleOnlyWhenAsked(t *testing.T) {
 	if err := Resolve(j.ID, "F1", "whatever", ""); err == nil {
 		t.Error("unknown kind accepted")
 	}
-	if err := Resolve(j.ID, "F1", ResolvedNotNeeded, ""); err != nil {
-		t.Fatal(err)
+	if err := Resolve(j.ID, "F1", ResolvedNotNeeded, ""); err == nil {
+		t.Error("a high finding was resolved without a comment")
 	}
 	if _, err := ProposeRule(j.ID, "F1", "", "", ""); err == nil {
 		t.Error("a rule needs a comment")

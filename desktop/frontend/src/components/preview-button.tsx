@@ -4,7 +4,7 @@ import { Eye } from "lucide-react";
 import { openPreviewEvent } from "@/components/code-a11y";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PreviewDialog, type PreviewFlag, type PreviewTarget } from "@/components/preview-dialog";
+import { PreviewDialog, type PreviewTarget } from "@/components/preview-dialog";
 import { CodeReviewService, errorMessage, type CodeSession, type FileChange, type Target } from "@/lib/api";
 import { stopJobs } from "@/lib/a11y-jobs";
 import { holdHosts, hostsSettled } from "@/lib/preview-hosts";
@@ -15,7 +15,7 @@ type Info = {
   skipped?: string;
 };
 
-type Rendered = { targets: PreviewTarget[]; flags: PreviewFlag[]; styleNote: string; noStyles: boolean; routes: string[]; setupFile: string };
+type Rendered = { targets: PreviewTarget[]; styleNote: string; noStyles: boolean; routes: string[]; setupFile: string };
 
 export function PreviewButton({
   file,
@@ -54,10 +54,9 @@ export function PreviewButton({
     setLoading(true);
     try {
       await hostsSettled(session.root);
-      const r = await CodeReviewService.RenderPreview(session.root, session.mergeBase, file, true);
+      const r = await CodeReviewService.RenderPreview(session.root, session.mergeBase, file);
       setRendered({
         targets: (r?.targets ?? []) as PreviewTarget[],
-        flags: (r?.flags ?? []) as PreviewFlag[],
         styleNote: r?.styleNote ?? "",
         noStyles: !!r?.noStyles,
         routes: r?.routes ?? [],
@@ -113,14 +112,11 @@ export function PreviewButton({
         root={session.root}
         path={file.path}
         targets={rendered?.targets ?? []}
-        flags={rendered?.flags ?? []}
         styleNote={rendered?.styleNote ?? ""}
         noStyles={!!rendered?.noStyles}
         routes={rendered?.routes ?? []}
         setupFile={rendered?.setupFile ?? ""}
         loading={loading}
-        withContext={true}
-        onContextChange={() => {}}
         onAddComment={onAddComment}
       />
     </span>

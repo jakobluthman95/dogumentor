@@ -33,7 +33,7 @@ func TestFindStylesTailwind4WithoutCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, err := FindStyles(root, "apps/admin/app/Comp.vue", "", "")
+	st, err := FindStyles(root, "apps/admin/app/Comp.vue")
 	if err != nil || st == nil {
 		t.Fatalf("FindStyles = %v, %v", st, err)
 	}
@@ -44,7 +44,7 @@ func TestFindStylesTailwind4WithoutCLI(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(app, "node_modules", "@tailwindcss")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FindStyles(root, "apps/admin/app/Comp.vue", "", ""); err == nil || !strings.Contains(err.Error(), "can't build its styles") {
+	if _, err := FindStyles(root, "apps/admin/app/Comp.vue"); err == nil || !strings.Contains(err.Error(), "can't build its styles") {
 		t.Fatalf("without any Tailwind 4 build package: %v", err)
 	}
 }

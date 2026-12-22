@@ -143,6 +143,8 @@ func TestAnotherToolsPlanHookIsKept(t *testing.T) {
 	}
 	if st, _ := StatusOf("gemini", o); st.PlanHook != StateOther {
 		t.Fatalf("plan hook state = %s, want other", st.PlanHook)
+	} else if st.Delivery != StateOK {
+		t.Fatalf("delivery = %s; another tool's plan hook doesn't affect it", st.Delivery)
 	}
 	o.TakePlan = true
 	connectAll(t, "gemini", o)
@@ -166,5 +168,58 @@ func TestExistingClaudeHooksCount(t *testing.T) {
 		if s.Part == PartHooks && s.Kind != KindUpToDate {
 			t.Fatalf("hooks added without --agent should count as set up: %+v", s)
 		}
+	}
+}
+
+func TestCopiedHooksAreReplaced(t *testing.T) {
+	o := opts(t)
+	path := filepath.Join(o.Home, ".codex", "hooks.json")
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	cur := `{"hooks":{
+"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]}],
+"PermissionRequest":[{"matcher":"ExitPlanMode","hooks":[{"type":"command","command":"dgm review hook plan 2>/dev/null || true"}]},{"hooks":[{"type":"command","command":"other-permission"}]}],
+"SessionStart":[{"matcher":"startup|resume","hooks":[{"type":"command","command":"/x/dgm review hook session --agent claude-code 2>/dev/null || true"}]},{"hooks":[{"type":"command","command":"other-start >/dev/null 2>&1 && true"}]}],
+"UserPromptSubmit":[{"hooks":[{"type":"command","command":"dgm review hook prompt"},{"type":"command","command":"other-prompt"}]}]}}`
+	_ = os.WriteFile(path, []byte(cur), 0o644)
+	if st, _ := StatusOf("codex", o); st.Delivery != StateUpdate {
+		t.Fatalf("delivery = %s, want %s", st.Delivery, StateUpdate)
+	}
+	connectAll(t, "codex", o)
+	b, _ := os.ReadFile(path)
+	got := string(b)
+	for _, gone := range []string{"review hook plan", "claude-code", "ExitPlanMode"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("%q should be gone:\n%s", gone, got)
+		}
+	}
+	for _, want := range []string{"guard.sh", "other-permission", "other-start >/dev/null 2>&1 && true", "other-prompt"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("%q should be left alone:\n%s", want, got)
+		}
+	}
+	for _, kind := range []string{"session", "prompt"} {
+		if strings.Count(got, "review hook "+kind+" --agent codex") != 1 {
+			t.Errorf("want one %s hook for codex:\n%s", kind, got)
+		}
+	}
+	if strings.Index(got, "review hook session") > strings.Index(got, "other-start") {
+		t.Errorf("the hook should be replaced where it stood:\n%s", got)
+	}
+	approve := func(keys ...string) {
+		t.Helper()
+		p := filepath.Join(o.Home, ".codex", "config.toml")
+		b, _ := os.ReadFile(p)
+		for _, k := range keys {
+			b = append(b, "\n[hooks.state.\""+path+":"+k+"\"]\ntrusted_hash = \"sha256:x\"\n"...)
+		}
+		_ = os.WriteFile(p, b, 0o600)
+	}
+	approve("session_start:0:0", "session_start:1:0")
+	if st, _ := StatusOf("codex", o); st.Delivery != StateApprove || st.Approve == "" {
+		t.Fatalf("one hook isn't approved yet: %+v", st)
+	}
+	approve("user_prompt_submit:1:0")
+	if st, _ := StatusOf("codex", o); st.Delivery != StateOK || st.Approve != "" {
+		t.Fatalf("both hooks are approved: %+v", st)
 	}
 }

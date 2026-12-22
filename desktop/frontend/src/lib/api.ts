@@ -51,6 +51,7 @@ export type {
   Finding,
   Imported,
   Job as AgentReview,
+  Standing,
   StaticFinding,
   StaticNote,
   Step as ReviewStep,

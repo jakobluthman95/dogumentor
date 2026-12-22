@@ -1,7 +1,6 @@
 package review
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
-	"github.com/jakobluthman95/dogumentor/internal/preview"
 )
 
 const usage = `Usage:
@@ -33,10 +31,6 @@ const usage = `Usage:
                                  wait until a review is sent to this session (or to any
                                  agent), print it and exit; run it in the background to
                                  be woken when one arrives
-  dgm review preview <file|-> [--repo <dir>]
-                                 save a component preview document (JSON) the user asked
-                                 for with Generate preview in the app, the same as the
-                                 preview_document MCP tool
   dgm review show <id>           print one review's feedback (read-only)
   dgm review status              show whether the app runs and how many reviews wait
 
@@ -69,16 +63,6 @@ func Run(dir string, args []string) error {
 			return err
 		}
 		return watchCmd(dir, *session, 2*time.Second, os.Stdout)
-	case "preview":
-		fs := flag.NewFlagSet("review preview", flag.ContinueOnError)
-		repo := fs.String("repo", ".", "a folder inside the repo the file belongs to")
-		if len(args) < 2 {
-			return errors.New("usage: dgm review preview <file|-> [--repo <dir>]")
-		}
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		return previewCmd(*repo, args[1], os.Stdout)
 	case "show":
 		if len(args) != 2 {
 			return errors.New("usage: dgm review show <id>")
@@ -212,48 +196,6 @@ func watchCmd(dir, session string, every time.Duration, out io.Writer) error {
 		}
 		time.Sleep(every)
 	}
-}
-
-func previewCmd(repo, file string, out io.Writer) error {
-	var data []byte
-	var err error
-	if file == "-" {
-		data, err = io.ReadAll(os.Stdin)
-	} else {
-		data, err = os.ReadFile(file)
-	}
-	if err != nil {
-		return err
-	}
-	var d preview.Document
-	if err := json.Unmarshal(data, &d); err != nil {
-		return fmt.Errorf("reading the preview document: %w", err)
-	}
-	root, err := codereview.Root(repo)
-	if err != nil {
-		if root, err = codereview.FolderRoot(repo); err != nil {
-			return err
-		}
-	}
-	if err := preview.Save(root, &d, time.Now()); err != nil {
-		return err
-	}
-	cur, _ := os.ReadFile(filepath.Join(root, d.Path))
-	n := 0
-	for _, f := range preview.Check(root, &d, "", string(cur)) {
-		if f.Version != "new" && f.Version != "context" {
-			continue
-		}
-		if n == 0 {
-			fmt.Fprintln(out, "Saved, but the new version's markup or the page context doesn't match the source here; fix these and save again:")
-		}
-		n++
-		fmt.Fprintf(out, "- %s, line %d: %s\n", f.Target, f.Line, f.Message)
-	}
-	if n == 0 {
-		fmt.Fprintln(out, "Saved. The user can open it with View preview in code review.")
-	}
-	return nil
 }
 
 func showCmd(dir, id string) error {

@@ -1,3 +1,6 @@
+// Package preview renders changed UI components old and new: built and
+// served by the reviewed project's own Vite or Nuxt, or, for plain HTML
+// files, as they are with the project's CSS.
 package preview
 
 import (
@@ -6,10 +9,9 @@ import (
 	"strings"
 )
 
-// Rendered is a document ready for the preview dialog.
+// Rendered is a file's preview, ready for the preview dialog.
 type Rendered struct {
 	Targets []TargetView `json:"targets"`
-	Flags   []Flag       `json:"flags"`
 	// StyleNote says where the CSS came from, or why there is none.
 	StyleNote string `json:"styleNote"`
 	// NoStyles is set when the project uses Tailwind but its CSS couldn't
@@ -23,18 +25,11 @@ type Rendered struct {
 
 // TargetView is one target's two pages ("" when that version has none).
 type TargetView struct {
-	Name       string   `json:"name"`
-	Export     string   `json:"export,omitempty"`
-	Reason     string   `json:"reason"`
-	Old        string   `json:"old"`
-	New        string   `json:"new"`
-	Cases      []string `json:"cases"`
-	HasContext bool     `json:"hasContext"`
-	// Context is the wrapper the agent took from the page, for showing.
-	Context string `json:"context"`
-	// Libs are the target's elements from packages, and whether the cited
-	// package code backs each one up.
-	Libs []LibView `json:"libs"`
+	Name   string   `json:"name"`
+	Export string   `json:"export,omitempty"`
+	Old    string   `json:"old"`
+	New    string   `json:"new"`
+	Cases  []string `json:"cases"`
 }
 
 // Renderable lists the file types a preview is offered for.
@@ -46,22 +41,18 @@ func Renderable(path string) bool {
 	return strings.HasSuffix(strings.ToLower(path), ".blade.php")
 }
 
-// Render builds both versions of every target with the project's CSS.
-func Render(ctx context.Context, root string, d *Document, oldSrc, newSrc string, withContext bool) (*Rendered, error) {
-	out := &Rendered{Flags: Check(root, d, oldSrc, newSrc)}
+// RenderHTML shows both versions of a plain HTML file with the project's CSS.
+func RenderHTML(ctx context.Context, root, path, oldSrc, newSrc string) *Rendered {
+	out := &Rendered{}
+	old, now := htmlVersion(oldSrc), htmlVersion(newSrc)
 	var pages []string
-	for _, t := range d.Targets {
-		for _, v := range []*Version{t.Old, t.New} {
-			if v != nil {
-				pages = append(pages, v.Markup)
-			}
-		}
-		if t.Context != "" {
-			pages = append(pages, t.Context)
+	for _, v := range []*Version{old, now} {
+		if v != nil {
+			pages = append(pages, v.Markup)
 		}
 	}
 	css := ""
-	st, err := FindStyles(root, d.Path, d.App, d.GlobalCSS)
+	st, err := FindStyles(root, path)
 	switch {
 	case err != nil:
 		out.StyleNote, out.NoStyles = err.Error(), true
@@ -81,26 +72,13 @@ func Render(ctx context.Context, root string, d *Document, oldSrc, newSrc string
 			out.StyleNote += "."
 		}
 	}
-	images := &imageResolver{root: root, file: d.Path}
+	images := &imageResolver{root: root, file: path}
 	withImages := func(v *Version) *Version {
 		if v == nil {
 			return nil
 		}
 		return &Version{Markup: images.markup(v.Markup), CSS: images.css(v.CSS)}
 	}
-	for _, t := range d.Targets {
-		shown := t
-		shown.Context = images.markup(t.Context)
-		view := TargetView{Name: t.Name, Reason: t.Reason, HasContext: t.Context != "", Context: t.Context, Libs: LibViews(root, d, t, oldSrc, newSrc)}
-		for _, c := range t.Cases {
-			view.Cases = append(view.Cases, c.Name)
-		}
-		if len(view.Cases) == 0 {
-			view.Cases = []string{"default"}
-		}
-		view.Old = Page(shown, withImages(t.Old), css, withContext)
-		view.New = Page(shown, withImages(t.New), css, withContext)
-		out.Targets = append(out.Targets, view)
-	}
-	return out, nil
+	out.Targets = []TargetView{{Name: "Page", Old: Page(withImages(old), css), New: Page(withImages(now), css), Cases: []string{"default"}}}
+	return out
 }

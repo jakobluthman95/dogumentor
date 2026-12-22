@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
-	"encoding/json"
 	"regexp"
 	"strings"
 )
@@ -17,22 +16,19 @@ var runtimeJS string
 // preview pages. Release builds never have it.
 var debugScript string
 
-// Page is one rendered version of a target: a full HTML document for a
-// sandboxed iframe. Only Dogumentor's runtime may run in it.
-func Page(t Target, v *Version, css string, withContext bool) string {
+// Version is an HTML file's body and own CSS in one version.
+type Version struct {
+	Markup string
+	CSS    string
+}
+
+// Page is one version of an HTML file: a full document for a sandboxed
+// iframe. Only Dogumentor's runtime may run in it.
+func Page(v *Version, css string) string {
 	if v == nil {
 		return ""
 	}
 	nonce := newNonce()
-	markup := v.Markup
-	if withContext && t.Context != "" {
-		markup = strings.Replace(t.Context, "{target}", markup, 1)
-	}
-	cases := t.Cases
-	if len(cases) == 0 {
-		cases = []Case{{Name: "default"}}
-	}
-	data, _ := json.Marshal(cases)
 	var b strings.Builder
 	b.WriteString("<!doctype html><html><head><meta charset=\"utf-8\">")
 	b.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1">`)
@@ -46,10 +42,9 @@ func Page(t Target, v *Version, css string, withContext bool) string {
 	b.WriteString("\n")
 	b.WriteString(safeStyle(v.CSS))
 	b.WriteString("\n#pv-root{padding:16px}</style></head><body><div id=\"pv-root\">")
-	b.WriteString(stripScripts(markup))
+	b.WriteString(stripScripts(v.Markup))
 	b.WriteString(`</div><script type="application/json" id="pv-cases">`)
-	b.WriteString(strings.ReplaceAll(string(data), "</", `<\/`))
-	b.WriteString(`</script><script nonce="` + nonce + `">`)
+	b.WriteString(`[{"name":"default"}]</script><script nonce="` + nonce + `">`)
 	b.WriteString(runtimeJS)
 	if debugScript != "" {
 		b.WriteString("</script><script nonce=\"" + nonce + "\">")
@@ -75,20 +70,16 @@ func newNonce() string {
 
 var bodyRe = regexp.MustCompile(`(?is)<body[^>]*>(.*)</body>`)
 
-// HTMLDocument turns a plain .html file into a document with one target,
-// for previews that need no agent.
-func HTMLDocument(path, oldSrc, newSrc string) *Document {
-	pick := func(src string) *Version {
-		if src == "" {
-			return nil
-		}
-		body := src
-		if m := bodyRe.FindStringSubmatch(src); m != nil {
-			body = m[1]
-		}
-		return &Version{Markup: body, CSS: inlineStyles(src)}
+// htmlVersion takes the body and styles from an HTML file's source.
+func htmlVersion(src string) *Version {
+	if src == "" {
+		return nil
 	}
-	return &Document{Path: path, Targets: []Target{{Name: "Page", Old: pick(oldSrc), New: pick(newSrc)}}}
+	body := src
+	if m := bodyRe.FindStringSubmatch(src); m != nil {
+		body = m[1]
+	}
+	return &Version{Markup: body, CSS: inlineStyles(src)}
 }
 
 var styleRe = regexp.MustCompile(`(?is)<style[^>]*>(.*?)</style>`)

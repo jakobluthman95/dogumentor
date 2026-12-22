@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bot, ChevronDown, FileCog } from "lucide-react";
 import { toast } from "sonner";
+import { TargetText } from "@/components/target-options";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CodeReviewService, ReviewService, errorMessage, type Target } from "@/lib/api";
@@ -45,7 +46,7 @@ export function SetupLine({ root, path, file, problem }: { root: string; path: s
                     .catch((e) => toast.error(errorMessage(e)))
                 }
               >
-                {t.label}
+                <TargetText target={t} />
               </DropdownMenuItem>
             ))}
             {targets.length > 0 && <DropdownMenuSeparator />}

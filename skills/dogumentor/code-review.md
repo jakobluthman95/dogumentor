@@ -3,7 +3,7 @@
 How to review a change when Dogumentor asks you to (a request with a review id starting with `ar-`). The user started the review in the Dogumentor app and follows it there. They aren't waiting in your chat. Report through the Dogumentor tools. The user sees which phase you're in:
 
 1. **Reading instructions:** `start_review`.
-2. **Reviewing:** `review_progress` for each check.
+2. **Reviewing:** `review_progress` with `phase: "review"` when you start, then once for each check.
 3. **Writing the verdict:** `review_progress` with `phase: "verdict"`.
 4. **Done:** `submit_verdict`.
 
@@ -23,7 +23,8 @@ Call `start_review` with the review id. It returns every instruction for this re
 
 1. The user's notes for this review.
 2. The user's own instructions for the repo, set in Dogumentor (`your-instructions.md` in the context folder). They can make you stricter or more lenient than this guide, for example on what blocks a merge or what not to report. Follow them.
-3. The repo's own instruction files and this guide, **together**.
+3. What the user decided in earlier reviews of the branch (`history.md`), when there are any.
+4. The repo's own instruction files and this guide, **together**.
 
 Use the repo's files and this guide as one set of instructions:
 
@@ -31,7 +32,7 @@ Use the repo's files and this guide as one set of instructions:
 - **If they contradict each other,** the repo's files decide what the code should look like (conventions, patterns, architecture). This guide decides how you review: the ground rules, the phases, severity, and the verdict's format.
 - **No repo files?** Use this guide and the conventions of the code around the change.
 
-If you don't have `start_review`, read `your-instructions.md` (when there is one) and `instructions.md` yourself, and follow the same order.
+If you don't have `start_review`, read `your-instructions.md` and `history.md` (when they exist) and `instructions.md` yourself, and follow the same order.
 
 The request names a **context folder**. Read these files from it too:
 
@@ -40,10 +41,21 @@ The request names a **context folder**. Read these files from it too:
 - `pr.md`: the pull request's title, author, branches and description.
 - `comments.md`: what people and other tools already said, with the status of each discussion.
 - `checks.md`: the results of the CI checks.
+- `history.md`: only when the branch was reviewed before. What the earlier reviews found, and what the user decided.
 
 Then tell the user in one sentence that you're starting the review.
 
+### When the branch was reviewed before
+
+`history.md` tells you what happened. The user's decisions there count like their own instructions:
+
+- **Resolved findings:** don't report them again, also not in other words. Report one only if the code has changed so that the user's reason no longer holds, and say what changed.
+- **Open findings** in the files to review: check whether they're fixed. If not, report them again with the same title.
+- **Only what changed:** `files.md` may list just the files that changed since the last review. Review those, and read the unchanged ones only to understand them. A change can still break an unchanged file: put that finding on the changed line that causes it.
+
 ## Phase 2: review every file
+
+As soon as you've read the instructions, call `review_progress` with the review id and `phase: "review"`, before you read the changes. Until then, the user sees that you're still reading instructions.
 
 Keep a checklist of every file in `files.md` under "To review". Each one ends **reviewed**, or **skipped** with a clear reason (for example, it only moved, or it's a generated fixture that `files.md` didn't catch). The verdict's coverage must account for every file.
 
@@ -80,7 +92,7 @@ Look for everything below, and for what the user's instructions and the repo's f
 
 - **Only the change.** Don't report problems in code the change didn't touch.
 - **Only what you're certain of.** If you're not sure, investigate: read callers, tests and related code. If you're still not sure afterwards, don't report it as a finding. If it matters to the merge decision and only a person can answer it, put it in the risk's human checks.
-- **Nothing the user already resolved.** The user's instructions may have a "Resolved findings" section: findings from earlier reviews, with the user's reason. Before you report a finding, check that none of them covers it. Report it only if the code has changed so that the reason no longer holds, and say what changed.
+- **Nothing the user already resolved.** `history.md` lists what they resolved on this branch. The user's instructions may also have a "Resolved findings" section: findings from earlier reviews, with the user's reason. Before you report a finding, check that none of them covers it. Report it only if the code has changed so that the reason no longer holds, and say what changed.
 - **No invented problems.** Every finding names a real situation where it goes wrong.
 - **Something new isn't a problem by itself.** A new optional field, endpoint or feature needs a finding only if you can show something it breaks.
 - **Don't be strict about style.** Report a convention only when the change clearly breaks it. A small deviation is fine when it's the simplest option.
@@ -93,7 +105,9 @@ Look for everything below, and for what the user's instructions and the repo's f
 
 ## Report as you go
 
-Call `review_progress` each time you finish an area: the file and lines, what you checked, why it matters for this change, how you checked it (read, traced, compared), and the outcome (`ok`, `concern` or `finding`). One step is one real check, such as "error handling of the new fetch". Don't report one step per file you opened.
+The user follows the review live. Call `review_progress` as soon as you finish an area, before you go on to the next one. Don't save the reports up for the end. When you start on another file, you can call it with `phase: "review"` and only the `file`, so the user sees where you are.
+
+Each report has the file and lines, what you checked, why it matters for this change, how you checked it (read, traced, compared), and the outcome (`ok`, `concern` or `finding`). One step is one real check, such as "error handling of the new fetch". Don't report one step per file you opened, but every file you reviewed should be named by at least one check.
 
 ## Write the findings
 
@@ -102,9 +116,10 @@ Call `review_progress` each time you finish an area: the file and lines, what yo
 - **`title`:** at most 80 characters. Each finding in one file gets its own title.
 - **`problem`:** what is wrong, concretely.
 - **`why`:** the risk (what breaks, for whom, how badly) or the rule it breaks. For a rule, quote it and name its file in `standard`. "Best practice" alone isn't a reason.
-- **`when`:** a real situation where it goes wrong: the input, the user's action or the data, and what happens then. "A user with no saved cards opens checkout, `cards[0].id` throws, and the page stays blank" is a situation. "This could cause issues" isn't.
+- **`when`:** a real situation where it goes wrong: the input, the user's action or the data, and what happens then. "A user with an empty list opens the page, `items[0].id` throws, and the page stays blank" is a situation. "This could cause issues" isn't.
 - **`fix`:** how to fix it.
-- **`suggestion`:** only for a small fix you're certain of. `replacement` is the exact new text for lines `start_line` to `end_line`, indentation included. Dogumentor applies it when the user asks and shows them the result.
+- **`suggestion`:** give one whenever the fix is small and you're certain of it, at any severity. It must fix the whole finding, because the user's click on **Apply change** also resolves it. If the problem is in two or three places that each have a small, certain fix, report one finding per place, each with its own suggestion. `replacement` is the exact new text for lines `start_line` to `end_line`, indentation included. Dogumentor applies it when the user asks and shows them the result.
+- **`no_suggestion`:** when you leave out the suggestion, say why in one short sentence, such as "The fix depends on which of the two values is right". The user can then ask another agent to fix it.
 - **Matter-of-fact tone.** No praise, no blame, nothing that doesn't help the reader.
 
 **Severity:** don't overstate it.
@@ -130,7 +145,7 @@ The risk tells people how much care the change needs after your review. It doesn
 
 These are guidelines: judge the whole change. An internal tool that bulk-edits payments isn't low risk. A failed check the change explains raises the risk.
 
-**Human checks:** for `medium` or `high` only, list specific questions that only a person can answer and that matter to the merge decision, such as a product decision or a setting in production. One short sentence each: what to check and why. Confirmed problems are findings, not human checks. With `low`, leave the list empty.
+**Human checks:** for `medium` or `high` only, list specific questions that only a person can answer and that matter to the merge decision, such as a product decision or a setting in production. One short sentence each: what to check and why. Confirmed problems are findings, not human checks. Leave out the ones `history.md` lists as already waiting; Dogumentor keeps showing them. With `low`, leave the list empty.
 
 ## Phase 3: the verdict
 

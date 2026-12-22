@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Circle, Eye, Info, Loader2, MessageSquarePlus, Package, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Check, Circle, Eye, Info, Loader2, MessageSquarePlus, RotateCcw, X } from "lucide-react";
 import { A11yViewer } from "@/components/a11y-viewer";
 import { Browser } from "@wailsio/runtime";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isCurrent, jobKey, startJob, useJob } from "@/lib/a11y-jobs";
 import {
   allWidths,
@@ -40,13 +39,9 @@ const hashOf = (s: string) => {
 export type PreviewTarget = {
   export?: string;
   name: string;
-  reason: string;
   old: string;
   new: string;
   cases: string[] | null;
-  hasContext: boolean;
-  context: string;
-  libs?: { id: string; package: string; file: string; tag: string; checked: boolean }[] | null;
 };
 
 function ScaledFrame({
@@ -134,7 +129,7 @@ function ScaledFrame({
   );
 }
 
-export type PreviewFlag = { target: string; version: string; line?: number; kind: string; message: string };
+
 
 const widthOptions = [
   { id: "360", label: "360", px: 360 },
@@ -151,14 +146,10 @@ export function PreviewDialog({
   root,
   path,
   targets,
-  flags,
   styleNote,
   noStyles,
   routes,
   setupFile,
-  withContext,
-  onContextChange,
-  onAskFix,
   onAddComment,
   loading,
 }: {
@@ -167,14 +158,10 @@ export function PreviewDialog({
   root: string;
   path: string;
   targets: PreviewTarget[];
-  flags: PreviewFlag[];
   styleNote: string;
   noStyles?: boolean;
   routes?: string[];
   setupFile?: string;
-  withContext: boolean;
-  onContextChange: (v: boolean) => void;
-  onAskFix?: () => void;
   onAddComment?: (line: number, body: string) => void;
   loading: boolean;
 }) {
@@ -329,7 +316,7 @@ export function PreviewDialog({
   }, [shouldPrompt, promptKey]);
 
   const px = widthOptions.find((w) => w.id === width)?.px ?? 0;
-  const targetFlags = flags.filter((f) => f.target === t?.name);
+
   const job = useJob(t ? jobKey(root, path, t.name) : "");
   const [fitWidth, setFitWidth] = useState(0);
   useEffect(() => {
@@ -424,25 +411,6 @@ export function PreviewDialog({
                 ))}
               </select>
             )}
-            {t?.hasContext && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={withContext}
-                    className="h-7 text-xs"
-                    onClick={() => onContextChange(!withContext)}
-                  >
-                    Page context: {withContext ? "on" : "off"}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent className="grid max-w-sm gap-1">
-                  <span>The wrapper the component sits in on the page, such as a width limit or padding:</span>
-                  <code className="break-all">{t.context.replace("{target}", "…")}</code>
-                </TooltipContent>
-              </Tooltip>
-            )}
             <select
               aria-label="Preview theme"
               value={theme}
@@ -462,7 +430,6 @@ export function PreviewDialog({
             </Button>
           </div>
         </header>
-        {t?.reason && <p className="text-muted-foreground border-b px-3 py-1.5 text-xs">{t.reason}</p>}
         {noStyles && !loading && (
           <p role="alert" className="bg-warning/10 text-foreground flex gap-1.5 border-b px-3 py-1.5 text-xs">
             <AlertTriangle className="text-warning mt-0.5 size-3.5 shrink-0" />
@@ -486,7 +453,7 @@ export function PreviewDialog({
                   ) : t?.[side] ? (
                     <ScaledFrame
                       px={px}
-                      frameKey={`${t.name}-${side}-${reload}-${withContext}${built ? "-" + caseName : ""}`}
+                      frameKey={`${t.name}-${side}-${reload}${built ? "-" + caseName : ""}`}
                       frameRef={(el) => {
                         frames.current[i] = el;
                       }}
@@ -503,61 +470,6 @@ export function PreviewDialog({
             ))}
           </div>
           <aside className="grid min-h-0 min-w-0 grid-cols-1 content-start gap-4 overflow-x-hidden overflow-y-auto border-l p-3 text-sm">
-            {targetFlags.length > 0 && (
-            <section className="grid min-w-0 grid-cols-1 gap-1.5">
-              <h3 className="font-medium">Matches the source</h3>
-              {(
-                <>
-                  <ul className="grid gap-1 text-xs">
-                    {targetFlags.map((f, i) => (
-                      <li key={i} className="flex gap-1.5">
-                        <AlertTriangle className="text-warning mt-0.5 size-3.5 shrink-0" />
-                        <span>
-                          <b className="font-medium">{f.version === "old" ? "Old" : f.version === "context" ? "Page context" : "New"}{f.line ? `, line ${f.line}` : ""}:</b> {f.message}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {onAskFix && (
-                    <Button size="sm" variant="outline" className="justify-self-start" onClick={onAskFix}>
-                      Ask agent to fix
-                    </Button>
-                  )}
-                </>
-              )}
-            </section>
-            )}
-            {(t?.libs?.length ?? 0) > 0 && (
-              <section className="grid min-w-0 grid-cols-1 gap-1.5">
-                <h3 className="font-medium">From packages</h3>
-                <p className="text-muted-foreground text-xs">
-                  Parts a package draws in its own code. Each is checked against the installed package's code the agent pointed to.
-                </p>
-                <ul className="grid gap-1 text-xs">
-                  {t!.libs!.map((l) => (
-                    <li key={l.id} className="flex gap-1.5" title={l.file || undefined}>
-                      {l.checked ? (
-                        <Check className="text-success mt-0.5 size-3.5 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="text-warning mt-0.5 size-3.5 shrink-0" />
-                      )}
-                      <span className="min-w-0">
-                        <code>&lt;{l.tag}&gt;</code> {l.id}:{" "}
-                        {l.checked ? (
-                          <>checked against <b className="font-medium">{l.package}</b></>
-                        ) : (
-                          <>
-                            <b className="font-medium">not checked</b> against {l.package}
-                            {l.file ? ", see above" : ", no code cited"}
-                          </>
-                        )}
-                        <Package className="text-muted-foreground ml-1 inline size-3 align-[-2px]" />
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
             {built && (
               <PropsPanel
                 schema={schemas.new}

@@ -371,7 +371,9 @@ type AgentReviewStart struct {
 // StartAgentReview runs the static checks, saves an agent review of root
 // against base, and sends the request to target: an agent session or an
 // agent in Orca. Any other target gets the text to paste into an agent.
-func (s *PRService) StartAgentReview(root, base, note, target string) (*AgentReviewStart, error) {
+// After an earlier review of the branch, the agent gets what became of its
+// findings, and with onlyChanges it reviews only the files changed since.
+func (s *PRService) StartAgentReview(root, base, note, target string, onlyChanges bool) (*AgentReviewStart, error) {
 	root, err := codereview.Root(root)
 	if err != nil {
 		return nil, err
@@ -395,10 +397,18 @@ func (s *PRService) StartAgentReview(root, base, note, target string) (*AgentRev
 	if len(toReview) == 0 {
 		return nil, errors.New("every changed file is a lock file, generated or binary, so there's nothing for an agent to review")
 	}
-	j := &prreview.Job{Root: root, Base: base, MergeBase: mb, Commit: head, Note: strings.TrimSpace(note), Target: target,
+	branch := codereview.Branch(root)
+	j := &prreview.Job{Root: root, Branch: branch, Base: base, MergeBase: mb, Commit: head, Note: strings.TrimSpace(note), Target: target,
 		Files: toReview, Excluded: excluded, Instructions: prreview.FindInstructions(root, mb, toReview),
-		Static: prreview.Static(root, mb, files)}
-	j.Title = "Changes in " + codereview.Branch(root)
+		Static: prreview.Static(root, mb, files), Snapshot: prreview.Snapshot(root, toReview)}
+	if prev := prreview.Latest(root, branch); prev != nil {
+		var changed []string
+		if onlyChanges {
+			changed = prev.ChangedSince(toReview)
+		}
+		j.Follow(prev, changed)
+	}
+	j.Title = "Changes in " + branch
 	if imp := prreview.ImportedAt(root); imp != nil {
 		j.Repo, j.PR, j.Title, j.URL = imp.Repo, imp.Number, imp.Title, imp.URL
 	} else if owner, name, err := codereview.GitHubRepo(root); err == nil {
@@ -429,10 +439,8 @@ func (s *PRService) StartAgentReview(root, base, note, target string) (*AgentRev
 		}
 		out.Delivery = "Sent to the agent in Orca."
 	} else if sid, ok := strings.CutPrefix(target, review.TargetSession); ok {
-		if in, live := review.InboxFor(sid); live {
-			if err := review.InboxDeliver(in, text); err == nil {
-				out.Delivery = "Sent to the session; it starts right away (if it asks you to allow the message, allow it there)."
-			}
+		if err := review.SessionSend(context.Background(), sid, text); err == nil {
+			out.Delivery = "Sent to the session; it starts right away (if it asks you to allow the message, allow it there)."
 		}
 	}
 	return out, nil
@@ -528,6 +536,59 @@ func (s *PRService) AgentReviewSummary(id string) (string, error) {
 		return "", err
 	}
 	return prreview.Summary(j)
+}
+
+// ReviewStanding says where the branch checked out in root stands with its
+// agent review, compared with base.
+func (s *PRService) ReviewStanding(root, base string) (*prreview.Standing, error) {
+	root, err := codereview.Root(root)
+	if err != nil {
+		return nil, err
+	}
+	branch := codereview.Branch(root)
+	if j := prreview.Working(root, branch, time.Now()); j != nil {
+		return &prreview.Standing{State: prreview.StandingWorking, Review: j, Changed: []string{}}, nil
+	}
+	j := prreview.Latest(root, branch)
+	if j == nil {
+		return prreview.StandingOf(nil, nil), nil
+	}
+	mb, err := codereview.MergeBase(root, base)
+	if err != nil {
+		return nil, err
+	}
+	files, err := codereview.Changes(root, mb)
+	if err != nil {
+		return nil, err
+	}
+	toReview, _ := prreview.Split(files)
+	return prreview.StandingOf(j, toReview), nil
+}
+
+// AskToFix sends a finding to an agent to fix, the way review comments are
+// sent. label is how the app shows the target.
+func (s *PRService) AskToFix(id, findingID, note, target, label string) (*SubmitResult, error) {
+	j, err := prreview.LoadJob(id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := prreview.FixRequest(j, findingID, note)
+	if err != nil {
+		return nil, err
+	}
+	if err := review.Save(s.reviews.dir, r); err != nil {
+		return nil, err
+	}
+	res, err := s.reviews.Submit(r.ID, review.Changes, "", target)
+	if err != nil {
+		return nil, err
+	}
+	return res, prreview.MarkAsked(id, findingID, label)
+}
+
+// TickCheck marks one of a review's checks for a person as done or not.
+func (s *PRService) TickCheck(id, text string, done bool) error {
+	return prreview.TickCheck(id, text, done)
 }
 
 // AgentReviews lists a repo's agent reviews, newest first.

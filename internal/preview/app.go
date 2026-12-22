@@ -51,7 +51,7 @@ func FrameworkOf(path string, deps map[string]bool) (string, string) {
 	case ".vue":
 		return "vue", ""
 	case ".svelte":
-		return "svelte", ""
+		return "", "Svelte components can't be previewed yet"
 	case ".jsx", ".tsx":
 		switch {
 		case deps["preact"]:
@@ -63,7 +63,7 @@ func FrameworkOf(path string, deps map[string]bool) (string, string) {
 		}
 		return "", "only React is supported for JSX files"
 	}
-	return "", "only Vue, Svelte and React components are previewed"
+	return "", "only Vue and React components can be previewed"
 }
 
 // DetectApp finds the app that builds a file: the nearest folder above it

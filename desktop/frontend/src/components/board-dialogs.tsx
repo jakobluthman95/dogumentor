@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { TargetName, TargetOptions } from "@/components/target-options";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, ReviewService, type DocFile, type SubmitResult, type Target } from "@/lib/api";
 
@@ -91,7 +92,7 @@ export function SaveBoardDialog({
             <Input
               id="board-title"
               value={title}
-              placeholder="Auth flow"
+              placeholder="My board"
               onChange={(e) => {
                 setTitle(e.target.value);
                 if (!fileTouched) setFile(slug(e.target.value));
@@ -100,7 +101,7 @@ export function SaveBoardDialog({
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="board-folder">Folder</Label>
-            <Input id="board-folder" list="board-folders" value={folder} placeholder="my-repo" onChange={(e) => setFolder(e.target.value)} />
+            <Input id="board-folder" list="board-folders" value={folder} placeholder="folder" onChange={(e) => setFolder(e.target.value)} />
             <datalist id="board-folders">
               {folders.map((f) => (
                 <option key={f} value={f} />
@@ -112,7 +113,7 @@ export function SaveBoardDialog({
             <Input
               id="board-file"
               value={file}
-              placeholder="ABC-1234-auth-flow"
+              placeholder="my-board"
               onChange={(e) => {
                 setFile(e.target.value);
                 setFileTouched(true);
@@ -191,7 +192,7 @@ export function AddToDocDialog({
               id="board-doc"
               list="board-docs"
               value={doc}
-              placeholder="my-repo/ABC-1234-plan.md"
+              placeholder="folder/doc.md"
               onChange={(e) => {
                 setDoc(e.target.value);
                 setConfirm(false);
@@ -300,14 +301,10 @@ export function SendBoardDialog({
             <Label className="text-muted-foreground text-xs font-normal">Send to</Label>
             <Select value={target} onValueChange={setTarget}>
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>{chosen && <TargetName target={chosen} />}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {targets.map((t) => (
-                  <SelectItem key={t.id || anyAgent} value={t.id || anyAgent}>
-                    {t.label}
-                  </SelectItem>
-                ))}
+                <TargetOptions targets={targets} anyValue={anyAgent} />
               </SelectContent>
             </Select>
             {chosen && <p className="text-muted-foreground text-xs">Arrives {chosen.delivery}.</p>}

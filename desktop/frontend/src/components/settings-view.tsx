@@ -53,11 +53,11 @@ export function BranchSettings({
         </ol>
         <p>
           <b>Rules are only needed</b> in repos where different kinds of
-          branches merge into different places. For example, mobile
-          branches may merge into <code>mobile/develop</code> and everything
+          branches merge into different places. For example, hotfix
+          branches may merge into <code>release</code> and everything
           else into <code>main</code>. The rule for that is "branch name
-          contains <code>mobile</code> → compare with{" "}
-          <code>mobile/develop</code>".
+          contains <code>hotfix</code> → compare with{" "}
+          <code>release</code>".
         </p>
         <p className="text-muted-foreground">
           <b>Suggest rules</b> looks at the repo's merged pull requests to
@@ -213,7 +213,7 @@ function RepoRules({
                 >
                   <Input
                     className="h-8 font-mono text-xs"
-                    placeholder="mobile"
+                    placeholder="hotfix"
                     value={r.text}
                     onChange={(e) =>
                       edit(
@@ -226,7 +226,7 @@ function RepoRules({
                   <ArrowRight className="text-muted-foreground size-4" />
                   <Input
                     className="h-8 font-mono text-xs"
-                    placeholder="mobile/develop"
+                    placeholder="release"
                     value={r.base}
                     onChange={(e) =>
                       edit(

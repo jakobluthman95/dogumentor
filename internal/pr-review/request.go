@@ -76,6 +76,10 @@ func PhaseOne(j *Job) string {
 			b.WriteString(strings.TrimSpace(demote(string(text))) + "\n")
 		}
 	}
+	if j.Previous != "" {
+		section("What the user decided in earlier reviews of this branch")
+		fmt.Fprintf(&b, "%s lists the earlier findings and what came of each. Read it now: don't report a finding again that the user resolved, and check whether the open ones are fixed.\n", filepath.Join(ctx, "history.md"))
+	}
 	guide := filepath.Join(ctx, "code-review.md")
 	if len(j.Instructions) == 0 {
 		section("The review guide")
@@ -97,7 +101,7 @@ func PhaseOne(j *Job) string {
 	if j.PR > 0 {
 		b.WriteString(", comments.md and checks.md")
 	}
-	fmt.Fprintf(&b, " in %s, then review each file and report with review_progress. When every file is done, call review_progress with phase \"verdict\", then submit_verdict.\n", ctx)
+	fmt.Fprintf(&b, " in %s. Then call review_progress with phase \"review\" right away, before you open the changes, so the user sees that you've started. Report each check with review_progress as soon as you finish it. The user follows along live, so don't save them up for the end. When every file is done, call review_progress with phase \"verdict\", then submit_verdict.\n", ctx)
 	return b.String()
 }
 
@@ -142,6 +146,9 @@ func RequestText(j *Job) string {
 	fmt.Fprintf(&b, "- Context folder: %s (files.md, instructions.md, pr.md", ctx)
 	if j.Yours != nil {
 		b.WriteString(", your-instructions.md")
+	}
+	if j.Previous != "" {
+		b.WriteString(", history.md")
 	}
 	if j.PR > 0 {
 		b.WriteString(", comments.md, checks.md")

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,10 +49,14 @@ type liveAgent struct {
 	since time.Time
 }
 
-// Target is somewhere a review started in the app can go.
+// Target is somewhere a review started in the app can go. Label names it,
+// Detail tells it apart from others with the same name, and Running says the
+// agent is open now.
 type Target struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
+	Detail   string `json:"detail"`
+	Running  bool   `json:"running"`
 	Delivery string `json:"delivery"`
 }
 
@@ -643,17 +648,16 @@ func (s *ReviewService) Submit(id string, decision review.Decision, mode, target
 }
 
 // deliverToSession posts the review into the running session, which then
-// starts working on it. Without a live socket it waits for the next message.
+// starts working on it. If it isn't running it waits for the next message.
 func deliverToSession(dir, sessionID string, r *review.Review) string {
-	in, ok := review.InboxFor(sessionID)
-	if !ok {
+	if !review.SessionOpen(sessionID) {
 		return "Queued: it arrives with your next message in that session."
 	}
 	r.Sent = time.Now()
 	if err := review.Save(dir, r); err != nil {
 		return "Queued: " + err.Error()
 	}
-	if err := review.InboxDeliver(in, review.InboxText([]*review.Review{r})); err != nil {
+	if err := review.SessionSend(context.Background(), sessionID, review.InboxText([]*review.Review{r})); err != nil {
 		r.Sent = time.Time{}
 		_ = review.Save(dir, r)
 		return "Queued: the session couldn't take it right now (" + err.Error() + "), so it arrives with your next message there."
@@ -696,7 +700,9 @@ func (s *ReviewService) Targets() []Target {
 	for _, o := range review.OrcaAgentsCached() {
 		out = append(out, Target{
 			ID:       review.TargetOrca + o.Handle,
-			Label:    joinLabel(o.Agent, "in Orca", o.Repo, o.Title),
+			Label:    orDefault(strings.TrimSpace(o.Title), orDefault(o.Agent, "Agent")),
+			Detail:   joinLabel(filepath.Base(o.Repo), o.Agent, "in Orca"),
+			Running:  true,
 			Delivery: "delivered now",
 		})
 	}
@@ -704,33 +710,49 @@ func (s *ReviewService) Targets() []Target {
 	for id, a := range s.agents {
 		out = append(out, Target{
 			ID:       review.TargetAgent + id,
-			Label:    joinLabel(orDefault(a.info.Client, "MCP agent"), filepath.Base(a.info.Cwd), "connected"),
+			Label:    orDefault(a.info.Client, "MCP agent"),
+			Detail:   joinLabel(filepath.Base(a.info.Cwd), "connected "+ago(a.since)),
+			Running:  true,
 			Delivery: "when the agent next checks for reviews",
 		})
 	}
 	s.mu.Unlock()
+	var fresh, running, earlier []Target
 	for _, ss := range review.RecentSessions(s.dir, 72*time.Hour) {
-		delivery := "with your next message in that session"
-		if _, live := review.InboxFor(ss.ID); live {
-			delivery = "right away"
-		} else if a, ok := agents.Find(ss.Agent); ok && a.Delivery == agents.DeliverSession {
-			delivery = "when a new " + a.Label + " session starts"
+		title, used := review.SessionTitle(ss)
+		live := review.SessionOpen(ss.ID)
+		if !used && !live {
+			continue
 		}
-		label := ss.Client
-		if label == "" {
-			label = agents.Label(ss.Agent)
+		if !used {
+			title = "New session"
 		}
-		out = append(out, Target{
+		label := orDefault(orDefault(ss.Client, agents.Label(ss.Agent)), "Agent session")
+		t := Target{
 			ID:       review.TargetSession + ss.ID,
-			Label:    joinLabel(orDefault(label, "Agent session"), filepath.Base(ss.Cwd), "active "+ago(ss.LastSeen)),
-			Delivery: delivery,
-		})
+			Label:    orDefault(title, "Untitled session"),
+			Detail:   joinLabel(filepath.Base(ss.Cwd), label, "active "+ago(ss.LastSeen)),
+			Delivery: "with your next message in that session",
+		}
+		if live {
+			t.Delivery, t.Running = "right away", true
+			if used {
+				running = append(running, t)
+			} else {
+				fresh = append(fresh, t)
+			}
+			continue
+		}
+		if a, ok := agents.Find(ss.Agent); ok && a.Delivery == agents.DeliverSession {
+			t.Delivery = "when a new " + a.Label + " session starts"
+		}
+		earlier = append(earlier, t)
 	}
-	return out
+	return slices.Concat(out[:1], fresh, out[1:], running, earlier)
 }
 
 // LikelyAuthors lists the targets that work in root's repo, so they may
-// have written the changes there.
+// have written the changes there. A session nothing was sent in yet hasn't.
 func (s *ReviewService) LikelyAuthors(root string) []string {
 	out := []string{}
 	seen := map[string]bool{}
@@ -750,7 +772,7 @@ func (s *ReviewService) LikelyAuthors(root string) []string {
 		}
 	}
 	for _, ss := range review.RecentSessions(s.dir, 72*time.Hour) {
-		if wrote(ss.Cwd) {
+		if _, used := review.SessionTitle(ss); used && wrote(ss.Cwd) {
 			out = append(out, review.TargetSession+ss.ID)
 		}
 	}

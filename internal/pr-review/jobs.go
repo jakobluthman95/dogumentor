@@ -39,17 +39,19 @@ const (
 // Job is an agent review the user started in the app: what to review, what
 // Dogumentor's own checks found, the agent's steps as it goes, and its verdict.
 type Job struct {
-	ID        string    `json:"id"`
-	Root      string    `json:"root"`
-	Repo      string    `json:"repo,omitempty"`
-	PR        int       `json:"pr,omitempty"`
-	Title     string    `json:"title"`
-	URL       string    `json:"url,omitempty"`
-	Base      string    `json:"base"`
-	MergeBase string    `json:"mergeBase"`
-	Commit    string    `json:"commit"`
-	Status    string    `json:"status"`
-	Phase     string    `json:"phase,omitempty"`
+	ID        string `json:"id"`
+	Root      string `json:"root"`
+	Repo      string `json:"repo,omitempty"`
+	PR        int    `json:"pr,omitempty"`
+	Title     string `json:"title"`
+	URL       string `json:"url,omitempty"`
+	Base      string `json:"base"`
+	MergeBase string `json:"mergeBase"`
+	Commit    string `json:"commit"`
+	Status    string `json:"status"`
+	Phase     string `json:"phase,omitempty"`
+	// Now is the file the agent says it is reviewing at the moment.
+	Now       string    `json:"now,omitempty"`
 	Requested time.Time `json:"requested"`
 	Started   time.Time `json:"started,omitzero"`
 	Finished  time.Time `json:"finished,omitzero"`
@@ -69,6 +71,23 @@ type Job struct {
 	Static   []StaticFinding `json:"static"`
 	Steps    []Step          `json:"steps"`
 	Verdict  *Verdict        `json:"verdict,omitempty"`
+	// Branch is what was checked out, and Snapshot the version of each
+	// reviewed file, so a later review knows what changed.
+	Branch   string            `json:"branch,omitempty"`
+	Snapshot map[string]string `json:"snapshot,omitempty"`
+	// Previous is the branch's review before this one, and Round counts them.
+	Previous string `json:"previous,omitempty"`
+	Round    int    `json:"round,omitempty"`
+	// Unchanged are changed files left out because the previous review
+	// covered them as they are.
+	Unchanged []string `json:"unchanged,omitempty"`
+	// History is what earlier reviews found, and Carried their open findings
+	// in unchanged files, which join this review's verdict.
+	History []Past    `json:"history,omitempty"`
+	Carried []Finding `json:"carried,omitempty"`
+	// Checks are the questions for a person, this review's and earlier ones.
+	Checks   []Check   `json:"checks,omitempty"`
+	Approval *Approval `json:"approval,omitempty"`
 }
 
 // Instruction is one review instruction file and the paths it applies to
@@ -152,17 +171,29 @@ type Finding struct {
 	Standard  string `json:"standard,omitempty"`
 	// Changed: the lines are among those the change touched.
 	Changed bool `json:"changed"`
+	// Carried: an earlier review found it, in a file that hasn't changed since.
+	Carried bool `json:"carried,omitempty"`
 	// Code is the file's lines around the finding, from CodeStart, when the
 	// verdict came in.
 	CodeStart  int         `json:"codeStart"`
 	Code       string      `json:"code"`
 	Suggestion *Suggestion `json:"suggestion,omitempty"`
+	// NoSuggestion is why the agent gave no suggestion.
+	NoSuggestion string `json:"noSuggestion,omitempty"`
+	// Asked is set once the user has asked an agent to fix the finding.
+	Asked *Asked `json:"asked,omitempty"`
 	// Resolution is set once the user has dealt with the finding.
 	Resolution *Resolution `json:"resolution,omitempty"`
 	// Rule is what the user added to the repo's review instructions because
 	// of this finding. It stays when the finding is reopened, so resolving
 	// it again updates the rule.
 	Rule string `json:"rule,omitempty"`
+}
+
+// Asked is when the user asked an agent to fix a finding, and which one.
+type Asked struct {
+	At time.Time `json:"at"`
+	To string    `json:"to"`
 }
 
 // Suggestion replaces the finding's lines with Replacement.
@@ -354,6 +385,7 @@ func AddStep(id, agent string, s Step, now time.Time) (*Job, error) {
 		if j.Phase != PhaseVerdict {
 			j.Phase = PhaseReview
 		}
+		j.Now = ""
 		if agent != "" {
 			j.Agent = agent
 		}
@@ -421,6 +453,7 @@ func SubmitVerdict(id, agent string, v Verdict, now time.Time) (*Job, error) {
 		v.Submitted = now
 		j.Verdict = &v
 		j.Status, j.Finished = Done, now
+		j.finish(now)
 		if j.Started.IsZero() {
 			j.Started = now
 		}
@@ -453,9 +486,51 @@ func SetPhase(id, agent, phase string, now time.Time) (*Job, error) {
 		if agent != "" {
 			j.Agent = agent
 		}
-		j.Phase = phase
+		j.Phase, j.Now = phase, ""
 		return nil
 	})
+}
+
+// SetReviewing records that the agent has read the instructions and is
+// reviewing, with the file it is on, if any.
+func SetReviewing(id, agent, file string, now time.Time) (*Job, error) {
+	return UpdateJob(id, func(j *Job) error {
+		if err := open(j, now); err != nil {
+			return err
+		}
+		if file != "" {
+			rel, err := cleanRel(j.Root, file)
+			if err != nil {
+				return err
+			}
+			file = rel
+		}
+		if j.Status == Requested {
+			j.Status, j.Started = Reviewing, now
+		}
+		if agent != "" {
+			j.Agent = agent
+		}
+		if j.Phase != PhaseVerdict {
+			j.Phase, j.Now = PhaseReview, file
+		}
+		return nil
+	})
+}
+
+// Unreported lists the files to review that no step names.
+func (j *Job) Unreported() []string {
+	seen := map[string]bool{}
+	for _, s := range j.Steps {
+		seen[s.File] = true
+	}
+	var out []string
+	for _, f := range j.Files {
+		if !seen[f] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func checkVerdict(j *Job, v *Verdict) []string {
@@ -697,6 +772,11 @@ func Apply(id, findingID string) (*Applied, error) {
 			return err
 		}
 		s.Applied, s.Before, s.After = time.Now(), before, after
+		j.moveSnapshot(f.File, before, after)
+		if f.Resolution == nil {
+			f.Resolution = &Resolution{Kind: ResolvedApplied, At: s.Applied}
+		}
+		j.settle(s.Applied)
 		end := f.StartLine + len(repl) - 1
 		if s.Replacement == "" {
 			end = f.StartLine - 1
@@ -731,7 +811,12 @@ func Undo(id, findingID string) error {
 		if err := os.WriteFile(path, []byte(s.Before), info.Mode().Perm()); err != nil {
 			return err
 		}
+		j.moveSnapshot(f.File, s.After, s.Before)
 		s.Applied, s.Before, s.After = time.Time{}, "", ""
+		if f.Resolution != nil && f.Resolution.Kind == ResolvedApplied {
+			f.Resolution = nil
+		}
+		j.settle(time.Now())
 		return nil
 	})
 	return err

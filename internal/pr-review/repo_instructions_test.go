@@ -119,3 +119,31 @@ func TestPhases(t *testing.T) {
 		t.Errorf("a late step shouldn't leave the verdict phase, got %q", got.Phase)
 	}
 }
+
+func TestReviewingBeforeTheFirstCheck(t *testing.T) {
+	j, _ := newTestJob(t)
+	now := time.Now()
+	if _, err := UpdateJob(j.ID, func(j *Job) error { j.Files = []string{"a.go", "b.go"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetPhase(j.ID, "agent", PhaseInstructions, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := SetReviewing(j.ID, "agent", "a.go", now)
+	if err != nil || got.Phase != PhaseReview || got.Now != "a.go" || len(got.Steps) != 0 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if _, err := SetReviewing(j.ID, "agent", "../x", now); err == nil {
+		t.Error("a file outside the repo was accepted")
+	}
+	got, err = AddStep(j.ID, "agent", Step{File: "a.go", What: "w", Why: "y", How: "h"}, now)
+	if err != nil || got.Now != "" || strings.Join(got.Unreported(), ",") != "b.go" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if _, err := SetPhase(j.ID, "agent", PhaseVerdict, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = SetReviewing(j.ID, "agent", "b.go", now); err != nil || got.Phase != PhaseVerdict {
+		t.Fatalf("the verdict phase went back: %+v, %v", got, err)
+	}
+}

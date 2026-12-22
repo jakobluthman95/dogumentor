@@ -162,6 +162,11 @@ func WriteContext(ctx context.Context, j *Job, files []codereview.FileChange) er
 	if err := write("files.md", filesMarkdown(j, files)); err != nil {
 		return err
 	}
+	if h := historyMarkdown(j); h != "" {
+		if err := write("history.md", h); err != nil {
+			return err
+		}
+	}
 	var ib strings.Builder
 	ib.WriteString("# Review instructions\n\nCopied from the base (" + j.MergeBase + "), so changes the pull request makes to them don't count. Follow each file only for the paths it applies to, together with the review guide (code-review.md).\n\n")
 	if len(j.Instructions) == 0 {
@@ -213,6 +218,12 @@ func filesMarkdown(j *Job, files []codereview.FileChange) string {
 	for _, p := range j.Files {
 		f := stats[p]
 		fmt.Fprintf(&b, "- %s (%s, +%d −%d)\n", p, f.Status, f.Additions, f.Deletions)
+	}
+	if len(j.Unchanged) > 0 {
+		fmt.Fprintf(&b, "\n## Reviewed before, unchanged (%d)\n\nRead them when you need them, but don't review them again.\n\n", len(j.Unchanged))
+		for _, p := range j.Unchanged {
+			fmt.Fprintf(&b, "- %s\n", p)
+		}
 	}
 	if len(j.Excluded) > 0 {
 		fmt.Fprintf(&b, "\n## Left out (%d)\n\nDon't review these.\n\n", len(j.Excluded))

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { errorMessage, GitHubState, PRService, type Imported, type RequestView } from "@/lib/api";
 import { prOpenEvent, useReviewRequests } from "@/lib/use-review-requests";
 import { relativeTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 type Item = { key: string; repo: string; number: number; title: string; author: string; base: string; url: string; draft: boolean; imported: Imported | null; waiting: boolean };
 
@@ -52,6 +53,9 @@ export function ReviewRequests({
     if (seen.has(key)) continue;
     items.push({ key, repo: imp.repo, number: imp.number, title: imp.title, author: imp.author, base: imp.base, url: imp.url, draft: imp.draft, imported: imp, waiting: false });
   }
+
+  const unopened = (i: Item) => i.waiting && !i.imported;
+  items.sort((a, b) => Number(unopened(b)) - Number(unopened(a)));
 
   async function open(item: Item) {
     if (item.imported) {
@@ -163,11 +167,15 @@ export function ReviewRequests({
                   onClick={() => open(item)}
                   disabled={loading}
                   className="h-auto py-1.5"
-                  title={`${item.repo}#${item.number}: ${item.title}\nby ${item.author}, into ${item.base}${item.imported ? "" : "\nClick to import it into a worktree of its own"}`}
+                  title={`${item.repo}#${item.number}: ${item.title}\nby ${item.author}, into ${item.base}${item.imported ? "" : "\nNot opened yet: click to import it into a worktree of its own"}`}
                 >
-                  {loading ? <Loader2 className="animate-spin" /> : item.draft ? <GitPullRequestDraft /> : <GitPullRequest className={item.waiting ? "text-info" : ""} />}
+                  {loading ? <Loader2 className="animate-spin" /> : item.draft ? <GitPullRequestDraft /> : <GitPullRequest />}
                   <span className="grid min-w-0">
-                    <span className="truncate">{item.title}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {unopened(item) && <span className="bg-primary size-2 shrink-0 rounded-full" />}
+                      <span className={cn("truncate", unopened(item) && "font-semibold")}>{item.title}</span>
+                      {unopened(item) && <span className="sr-only">, not opened yet</span>}
+                    </span>
                     <span className="text-muted-foreground truncate text-xs">
                       {item.repo.split("/")[1]}#{item.number} · {item.author} → {item.base}
                       {!item.waiting && " · reviewed"}

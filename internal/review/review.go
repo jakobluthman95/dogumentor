@@ -26,6 +26,8 @@ const (
 	Code Kind = "code"
 	// Board: a whiteboard the user sent to an agent from the app.
 	Board Kind = "board"
+	// Finding: a finding from an agent review the user wants an agent to fix.
+	Finding Kind = "finding"
 )
 
 type Decision string
@@ -324,6 +326,19 @@ func Feedback(r *Review) string {
 		fmt.Fprintf(&b, "The user sent you the whiteboard %s from Dogumentor. Look at it with read_board (or dgm board show %s) before you answer.\n", r.Rel, r.Rel)
 		if note := strings.TrimSpace(r.Note); note != "" {
 			b.WriteString("\n## What they ask\n\n" + note + "\n")
+		}
+		return b.String()
+	case Finding:
+		fmt.Fprintf(&b, "The user asks you to fix a finding from a code review of %s in Dogumentor. Another agent found it.\n", r.Repo)
+		b.WriteString("\n- Check first that it's right. If it isn't, change nothing and tell the user why.\n" +
+			"- Fix the whole problem, also in other places the finding names, and nothing else.\n" +
+			"- Don't commit or push, and don't open a review yourself: the user has your changes reviewed in Dogumentor.\n" +
+			"- When you're done, tell the user in a sentence or two what you changed.\n")
+		for i, c := range r.Comments {
+			writeCodeComment(&b, i+1, c)
+		}
+		if note := strings.TrimSpace(r.Note); note != "" {
+			b.WriteString("\n## From the user\n\n" + note + "\n")
 		}
 		return b.String()
 	case Doc:

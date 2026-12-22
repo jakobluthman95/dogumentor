@@ -13,9 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jakobluthman95/dogumentor/internal/board"
-	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
-	"github.com/jakobluthman95/dogumentor/internal/preview"
 	"github.com/jakobluthman95/dogumentor/internal/review"
 	"github.com/jakobluthman95/dogumentor/internal/search"
 )
@@ -35,17 +33,6 @@ type ReviewPlanIn struct {
 type ReviewCodeIn struct {
 	Repo string `json:"repo,omitempty" jsonschema:"a folder inside the git repo to review; defaults to the folder the agent runs in"`
 	Base string `json:"base,omitempty" jsonschema:"the branch to compare with, such as main or mobile/develop; detected when empty (the open PR's base, a remembered base or a rule)"`
-}
-
-type PreviewIn struct {
-	Repo     string           `json:"repo,omitempty" jsonschema:"a folder inside the repo the file belongs to; defaults to the folder the agent runs in"`
-	Document preview.Document `json:"document" jsonschema:"the preview document: path, then targets (name, reason, old/new markup with pv-line, cases, context, sources), or skipped with a reason"`
-}
-
-type PreviewOut struct {
-	Saved bool     `json:"saved"`
-	Flags []string `json:"flags,omitempty"`
-	Note  string   `json:"note,omitempty"`
 }
 
 type StartedOut struct {
@@ -126,17 +113,6 @@ func (s *Server) register(srv *mcp.Server) {
 			"Dogumentor app for the user to review line by line. Returns a review ID at once; call wait_for_review " +
 			"for the decision and the comments, each with file, lines and the code it refers to.",
 	}, learn(s, s.reviewCode))
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "preview_document",
-		Description: "Save a component preview the user asked for with Generate preview in the Dogumentor app (Dogumentor " +
-			"sends you a request message); only files with an open request are accepted, so never call it on your own. " +
-			"Dogumentor renders it side by side (old and new) in code review with the project's own CSS. Preview the component that changed, whole: the component or " +
-			"self-contained block (card, form row, dialog) that contains each change, with the change in place, not the " +
-			"page around it. Markup is plain HTML with the final classes worked out; keep " +
-			"every element, role, ARIA and alt attribute exactly as the source has it, and mark each element with " +
-			"pv-line. Elements a package draws in its own built code get pv-lib instead, with an entry in the target's libs citing where the installed package in node_modules creates them, so Dogumentor can check them against that code. Text from translation keys must be the value in the project's translation files (English when there is English, else the only language); other data may be made up. Classes and CSS must come from the code. Returns the places " +
-			"where the markup doesn't match the source.",
-	}, learn(s, s.previewDocument))
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pending_reviews",
 		Description: "Get the reviews the user sent from the Dogumentor desktop app to you (or to any agent), and mark them delivered.",
@@ -276,48 +252,6 @@ func (s *Server) reviewCode(ctx context.Context, _ *mcp.CallToolRequest, in Revi
 		out.Note = joinNotes("This folder isn't a git repo, so it's compared with "+r.Base+".", out.Note)
 	}
 	return res, out, err
-}
-
-func (s *Server) previewDocument(_ context.Context, _ *mcp.CallToolRequest, in PreviewIn) (*mcp.CallToolResult, PreviewOut, error) {
-	repo := in.Repo
-	if repo == "" {
-		repo = s.cwd
-	}
-	flags, err := s.savePreview(repo, &in.Document)
-	if err != nil {
-		return nil, PreviewOut{}, err
-	}
-	out := PreviewOut{Saved: true, Note: joinNotes("Saved. The user can open it with View preview in code review.", s.note())}
-	for _, f := range flags {
-		out.Flags = append(out.Flags, fmt.Sprintf("%s (%s, line %d): %s", f.Target, f.Version, f.Line, f.Message))
-	}
-	if len(out.Flags) > 0 {
-		out.Note = joinNotes("The new version's markup or the page context doesn't match the source in the places listed under flags; fix them and call preview_document again.", out.Note)
-	}
-	return nil, out, nil
-}
-
-// savePreview stores a document for the repo that holds dir, and checks
-// the new version's markup against the file as it is now.
-func (s *Server) savePreview(dir string, d *preview.Document) ([]preview.Flag, error) {
-	root, err := codereview.Root(dir)
-	if err != nil {
-		if root, err = codereview.FolderRoot(dir); err != nil {
-			return nil, err
-		}
-	}
-	d.Agent = s.info().Client
-	if err := preview.Save(root, d, time.Now()); err != nil {
-		return nil, err
-	}
-	cur, _ := os.ReadFile(filepath.Join(root, d.Path))
-	var flags []preview.Flag
-	for _, f := range preview.Check(root, d, "", string(cur)) {
-		if f.Version == "new" || f.Version == "context" {
-			flags = append(flags, f)
-		}
-	}
-	return flags, nil
 }
 
 func (s *Server) start(ctx context.Context, r *review.Review) (*mcp.CallToolResult, StartedOut, error) {

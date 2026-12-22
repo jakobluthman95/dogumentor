@@ -15,6 +15,8 @@ import (
 const (
 	ResolvedDone      = "resolved"
 	ResolvedNotNeeded = "not_needed"
+	// ResolvedApplied: the user applied the suggested change.
+	ResolvedApplied = "applied"
 )
 
 // Resolution is the user's answer to a finding.
@@ -24,7 +26,8 @@ type Resolution struct {
 	At      time.Time `json:"at"`
 }
 
-// Resolve marks a finding as dealt with, with an optional comment.
+// Resolve marks a finding as dealt with. A critical or high one needs a
+// comment, unless its suggestion was applied.
 func Resolve(id, findingID, kind, comment string) error {
 	if kind != ResolvedDone && kind != ResolvedNotNeeded {
 		return fmt.Errorf("unknown way to resolve a finding: %q", kind)
@@ -34,7 +37,13 @@ func Resolve(id, findingID, kind, comment string) error {
 		if err != nil {
 			return err
 		}
-		f.Resolution = &Resolution{Kind: kind, Comment: strings.TrimSpace(comment), At: time.Now()}
+		comment = strings.TrimSpace(comment)
+		applied := f.Suggestion != nil && !f.Suggestion.Applied.IsZero()
+		if comment == "" && !applied && (f.Severity == "critical" || f.Severity == "high") {
+			return fmt.Errorf("say why this %s finding is resolved", f.Severity)
+		}
+		f.Resolution = &Resolution{Kind: kind, Comment: comment, At: time.Now()}
+		j.settle(time.Now())
 		return nil
 	})
 	return err
@@ -48,6 +57,7 @@ func Reopen(id, findingID string) error {
 			return err
 		}
 		f.Resolution = nil
+		j.settle(time.Now())
 		return nil
 	})
 	return err

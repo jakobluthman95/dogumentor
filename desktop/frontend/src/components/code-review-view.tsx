@@ -560,9 +560,11 @@ function ReviewBody({ root }: { root: string }) {
             <ChevronUp className="opacity-60" />
           </Button>
         )}
-        <Button size="sm" className="ml-auto" disabled={!review && comments.length === 0} onClick={() => setDrawer(true)}>
-          Finish review…
-        </Button>
+        {(agentWaiting || comments.length > 0) && (
+          <Button size="sm" className="ml-auto" onClick={() => setDrawer(true)}>
+            {comments.length > 0 ? "Send my comments…" : "Answer the agent…"}
+          </Button>
+        )}
       </div>
 
       <Sheet open={drawer} onOpenChange={setDrawer}>

@@ -3,6 +3,7 @@ package mcpserve
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,7 +21,7 @@ type ProgressIn struct {
 	How       string `json:"how,omitempty" jsonschema:"how you checked it: what you read, traced, compared or ran"`
 	Outcome   string `json:"outcome,omitempty" jsonschema:"ok, concern (worth a closer look) or finding (goes into the verdict)"`
 	Note      string `json:"note,omitempty" jsonschema:"what you found, in a sentence or two"`
-	Phase     string `json:"phase,omitempty" jsonschema:"leave empty while you review; set to verdict once every file is done and you start writing the verdict (then only review_id is needed)"`
+	Phase     string `json:"phase,omitempty" jsonschema:"leave empty when you report a check; set to review, with only review_id and the file you are on if there is one, when you start reviewing or move to another file; set to verdict once every file is done and you start writing the verdict (then only review_id is needed)"`
 }
 
 type StartIn struct {
@@ -43,18 +44,19 @@ type SuggestionIn struct {
 }
 
 type FindingIn struct {
-	Title      string        `json:"title" jsonschema:"at most 80 characters; unique within its file"`
-	Severity   string        `json:"severity" jsonschema:"critical (data loss, security hole, outage), high (a real bug users will hit), medium (edge-case bug or clear maintainability problem) or low (small improvement)"`
-	Category   string        `json:"category" jsonschema:"bug, security, performance, maintainability, test, style, documentation, dependency, accessibility or other"`
-	File       string        `json:"file" jsonschema:"relative to the repo"`
-	StartLine  int           `json:"start_line" jsonschema:"1-based, in the new version; prefer lines the change touched"`
-	EndLine    int           `json:"end_line,omitempty"`
-	Problem    string        `json:"problem" jsonschema:"what is wrong, concretely; list other places with the same problem"`
-	Why        string        `json:"why" jsonschema:"the risk, or the rule it breaks (quote it)"`
-	When       string        `json:"when" jsonschema:"a real situation where it goes wrong: input, user action or data, and what happens"`
-	Fix        string        `json:"fix,omitempty" jsonschema:"how to fix it; required unless a suggestion is given"`
-	Standard   string        `json:"standard,omitempty" jsonschema:"the instruction file the rule comes from"`
-	Suggestion *SuggestionIn `json:"suggestion,omitempty" jsonschema:"only for a small fix you're certain of"`
+	Title        string        `json:"title" jsonschema:"at most 80 characters; unique within its file"`
+	Severity     string        `json:"severity" jsonschema:"critical (data loss, security hole, outage), high (a real bug users will hit), medium (edge-case bug or clear maintainability problem) or low (small improvement)"`
+	Category     string        `json:"category" jsonschema:"bug, security, performance, maintainability, test, style, documentation, dependency, accessibility or other"`
+	File         string        `json:"file" jsonschema:"relative to the repo"`
+	StartLine    int           `json:"start_line" jsonschema:"1-based, in the new version; prefer lines the change touched"`
+	EndLine      int           `json:"end_line,omitempty"`
+	Problem      string        `json:"problem" jsonschema:"what is wrong, concretely; list other places with the same problem"`
+	Why          string        `json:"why" jsonschema:"the risk, or the rule it breaks (quote it)"`
+	When         string        `json:"when" jsonschema:"a real situation where it goes wrong: input, user action or data, and what happens"`
+	Fix          string        `json:"fix,omitempty" jsonschema:"how to fix it; required unless a suggestion is given"`
+	Standard     string        `json:"standard,omitempty" jsonschema:"the instruction file the rule comes from"`
+	Suggestion   *SuggestionIn `json:"suggestion,omitempty" jsonschema:"for a small fix you're certain of, at any severity, that fixes the whole finding; try to give one"`
+	NoSuggestion string        `json:"no_suggestion,omitempty" jsonschema:"when you give no suggestion: why not, in one short sentence the user reads"`
 }
 
 type StaticNoteIn struct {
@@ -110,7 +112,8 @@ func (s *Server) registerPRTools(srv *mcp.Server) {
 		Name: "review_progress",
 		Description: "Report one step of an agent PR review the user started in the Dogumentor app (Dogumentor sends you " +
 			"a request with a review id): the file and lines you checked, what, why and how, and the outcome. The " +
-			"user follows these on a timeline. When every file is done, call it once with phase verdict before you " +
+			"user follows these live on a timeline, so report each one as soon as it is done, not all at the end. Call it " +
+			"with phase review as soon as you have read the instructions. When every file is done, call it once with phase verdict before you " +
 			"write the verdict. Only reviews with an open request are accepted.",
 	}, learn(s, s.reviewProgress))
 	mcp.AddTool(srv, &mcp.Tool{
@@ -134,9 +137,20 @@ func (s *Server) startReview(_ context.Context, _ *mcp.CallToolRequest, in Start
 func (s *Server) reviewProgress(_ context.Context, _ *mcp.CallToolRequest, in ProgressIn) (*mcp.CallToolResult, ProgressOut, error) {
 	if in.Phase != "" && in.Phase != prreview.PhaseReview {
 		if in.Phase != prreview.PhaseVerdict {
-			return nil, ProgressOut{}, fmt.Errorf("phase must be empty or %s", prreview.PhaseVerdict)
+			return nil, ProgressOut{}, fmt.Errorf("phase must be empty, %s or %s", prreview.PhaseReview, prreview.PhaseVerdict)
 		}
 		j, err := prreview.SetPhase(in.ReviewID, s.info().Client, prreview.PhaseVerdict, time.Now())
+		if err != nil {
+			return nil, ProgressOut{}, err
+		}
+		note := ""
+		if left := j.Unreported(); len(left) > 0 {
+			note = "No check names these files: " + strings.Join(left, ", ") + ". If you haven't reviewed them, do it now; count them in the verdict's coverage only as reviewed or skipped, whichever is true."
+		}
+		return nil, ProgressOut{Steps: len(j.Steps), Note: joinNotes(note, s.note())}, nil
+	}
+	if in.Phase == prreview.PhaseReview && in.What == "" {
+		j, err := prreview.SetReviewing(in.ReviewID, s.info().Client, in.File, time.Now())
 		if err != nil {
 			return nil, ProgressOut{}, err
 		}
@@ -166,7 +180,7 @@ func (s *Server) submitVerdict(_ context.Context, _ *mcp.CallToolRequest, in Ver
 		pf := prreview.Finding{
 			Title: f.Title, Severity: f.Severity, Category: f.Category, File: f.File,
 			StartLine: f.StartLine, EndLine: f.EndLine, Problem: f.Problem, Why: f.Why,
-			When: f.When, Fix: f.Fix, Standard: f.Standard,
+			When: f.When, Fix: f.Fix, Standard: f.Standard, NoSuggestion: strings.TrimSpace(f.NoSuggestion),
 		}
 		if f.Suggestion != nil {
 			pf.Suggestion = &prreview.Suggestion{Description: f.Suggestion.Description, Replacement: f.Suggestion.Replacement}

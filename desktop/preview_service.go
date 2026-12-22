@@ -20,25 +20,12 @@ import (
 
 // PreviewInfo is how a changed file's preview stands.
 type PreviewInfo struct {
-	// Offered: the file is a UI file, or a preview exists for it.
+	// Offered: the file is a UI file.
 	Offered bool `json:"offered"`
-	// Status is none, ready, stale (written for an older version of the
-	// file) or skipped (the agent found nothing worth previewing).
-	Status  string   `json:"status"`
-	Skipped string   `json:"skipped,omitempty"`
-	Targets []string `json:"targets,omitempty"`
-	Agent   string   `json:"agent,omitempty"`
-}
-
-func currentContent(root string, f codereview.FileChange) string {
-	if f.Status == "deleted" {
-		return ""
-	}
-	b, err := os.ReadFile(filepath.Join(root, f.Path))
-	if err != nil {
-		return ""
-	}
-	return string(b)
+	// Status is none, ready or skipped (it can't be previewed; Skipped
+	// says why).
+	Status  string `json:"status"`
+	Skipped string `json:"skipped,omitempty"`
 }
 
 func isHTML(path string) bool {
@@ -119,13 +106,13 @@ func oldOverlay(root, mergeBase string, changes []codereview.FileChange) map[str
 // RenderPreview builds the old and new version of a changed file with its
 // app's own build tools and returns the pages to show. Plain HTML files are
 // shown as they are.
-func (s *CodeReviewService) RenderPreview(root, mergeBase string, f codereview.FileChange, withContext bool) (*preview.Rendered, error) {
+func (s *CodeReviewService) RenderPreview(root, mergeBase string, f codereview.FileChange) (*preview.Rendered, error) {
 	old, now, err := codereview.Versions(root, mergeBase, f)
 	if err != nil {
 		return nil, err
 	}
 	if isHTML(f.Path) {
-		return preview.Render(context.Background(), root, preview.HTMLDocument(f.Path, old, now), old, now, withContext)
+		return preview.RenderHTML(context.Background(), root, f.Path, old, now), nil
 	}
 	app, err := preview.DetectApp(root, f.Path)
 	if err != nil {
@@ -220,18 +207,21 @@ func (s *CodeReviewService) RenderPreview(root, mergeBase string, f codereview.F
 		}
 		targets = append(targets, t)
 	}
-	appRel, _ := filepath.Rel(root, app.Dir)
+	builder, _ := filepath.Rel(root, app.Dir)
+	if builder == "." {
+		builder = filepath.Base(root)
+	}
 	tool := map[string]string{"nuxt": "Nuxt", "vite": "Vite"}[app.Kind]
 	node := newRes.run.Node
 	if node == "" {
 		node = oldRes.run.Node
 	}
-	note := fmt.Sprintf("Built by %s's own %s with Node %s.", filepath.ToSlash(appRel), tool, node)
+	note := fmt.Sprintf("Built by %s's own %s with Node %s.", filepath.ToSlash(builder), tool, node)
 	routes := newRes.run.Routes
 	if len(routes) == 0 {
 		routes = oldRes.run.Routes
 	}
-	return &preview.Rendered{Targets: targets, Flags: []preview.Flag{}, StyleNote: note, Routes: routes, SetupFile: base.Setup}, nil
+	return &preview.Rendered{Targets: targets, StyleNote: note, Routes: routes, SetupFile: base.Setup}, nil
 }
 
 // PreviewCases returns the saved starting states of a file's preview.
@@ -242,69 +232,6 @@ func (s *CodeReviewService) PreviewCases(root, path string) []preview.PreviewCas
 // SavePreviewCases stores the starting states of a file's preview.
 func (s *CodeReviewService) SavePreviewCases(root, path string, cases []preview.PreviewCase) error {
 	return preview.SaveCases(root, path, cases)
-}
-
-// PreviewRequest is the message that asks an agent for a preview document.
-// The old version is saved to a file, so any agent can read it.
-func (s *CodeReviewService) PreviewRequest(root, mergeBase string, f codereview.FileChange) (string, error) {
-	oldFile, err := writeOldVersion(root, mergeBase, f)
-	if err != nil {
-		return "", err
-	}
-	if err := preview.Request(root, f.Path, time.Now()); err != nil {
-		return "", err
-	}
-	where := "The file is new, so there's only a new version."
-	if oldFile != "" {
-		where = fmt.Sprintf("The old version (before the change) is at %s; the new version is the file itself.", oldFile)
-	}
-	return fmt.Sprintf("Dogumentor asks for a component preview of %s in %s. %s First tell the user in one sentence "+
-		"that you're making the preview. Then compare the two versions, find the components that changed, and call "+
-		"the Dogumentor preview_document tool (repo %q) with a preview document for them, as the dogumentor skill "+
-		"describes under \"Component previews\". If nothing visible changed, save the document with skipped and a reason.",
-		f.Path, root, where, root), nil
-}
-
-// writeOldVersion saves a file's old version where an agent can read it,
-// and returns its path ("" for a new file).
-func writeOldVersion(root, mergeBase string, f codereview.FileChange) (string, error) {
-	old, _, err := codereview.Versions(root, mergeBase, f)
-	if err != nil || old == "" {
-		return "", err
-	}
-	dir := filepath.Join(setup.ConfigDir(), "previews", "old")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	oldFile := filepath.Join(dir, preview.Hash(root+"\x00"+f.Path)+filepath.Ext(f.Path))
-	return oldFile, os.WriteFile(oldFile, []byte(old), 0o600)
-}
-
-// RequestPreview sends the preview request to an agent session or Orca
-// terminal. Other targets can't be reached at once; the app offers the
-// text for copying instead.
-func (s *CodeReviewService) RequestPreview(root, mergeBase string, f codereview.FileChange, target string) (string, error) {
-	text, err := s.PreviewRequest(root, mergeBase, f)
-	if err != nil {
-		return "", err
-	}
-	if handle, ok := strings.CutPrefix(target, review.TargetOrca); ok {
-		if err := review.OrcaSend(context.Background(), handle, text); err != nil {
-			return "", fmt.Errorf("orca couldn't deliver it: %w", err)
-		}
-		return "Asked the agent in Orca for a preview.", nil
-	}
-	if sid, ok := strings.CutPrefix(target, review.TargetSession); ok {
-		in, live := review.InboxFor(sid)
-		if !live {
-			return "", errors.New("that session isn't running; copy the request and paste it into an agent instead")
-		}
-		if err := review.InboxDeliver(in, text); err != nil {
-			return "", err
-		}
-		return "Asked the session for a preview. The button changes once it's saved.", nil
-	}
-	return "", errors.New("pick a running session or an agent in Orca, or copy the request")
 }
 
 // CheckA11y checks the changed lines of a UI file on its code: no preview
@@ -375,11 +302,10 @@ func (s *CodeReviewService) RequestSetupFile(root, path, problem, target string)
 		return "Asked the agent in Orca to write the setup file.", nil
 	}
 	if sid, ok := strings.CutPrefix(target, review.TargetSession); ok {
-		in, live := review.InboxFor(sid)
-		if !live {
+		if !review.SessionOpen(sid) {
 			return "", errors.New("that session isn't running; copy the request and paste it into an agent instead")
 		}
-		if err := review.InboxDeliver(in, text); err != nil {
+		if err := review.SessionSend(context.Background(), sid, text); err != nil {
 			return "", err
 		}
 		return "Asked the session to write the setup file. The preview reloads when it's saved.", nil

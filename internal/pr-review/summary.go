@@ -26,13 +26,21 @@ func Summary(j *Job) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("## 🤖 Code review\n\n")
-	fmt.Fprintf(&b, "**Recommendation:** %s — %s\n\n", label(recommendationLabel, v.Recommendation), v.Reason)
+	if j.Approval != nil && j.Approval.By == ByUser {
+		b.WriteString("**Recommendation:** ✅ Approve — every finding from the review has been dealt with.\n\n")
+	} else {
+		fmt.Fprintf(&b, "**Recommendation:** %s — %s\n\n", label(recommendationLabel, v.Recommendation), v.Reason)
+	}
 	fmt.Fprintf(&b, "**Risk:** %s — %s\n\n", label(riskLabel, v.Risk.Level), v.Risk.Reason)
 	b.WriteString("### Overview\n\n" + strings.TrimSpace(v.Overview) + "\n\n")
-	if len(v.Risk.HumanChecks) > 0 {
+	if len(j.Checks) > 0 {
 		b.WriteString("### For a person to check\n\n")
-		for _, c := range v.Risk.HumanChecks {
-			b.WriteString("- [ ] " + c + "\n")
+		for _, c := range j.Checks {
+			box := "- [ ] "
+			if !c.Done.IsZero() {
+				box = "- [x] "
+			}
+			b.WriteString(box + c.Text + "\n")
 		}
 		b.WriteString("\n")
 	}
@@ -88,6 +96,9 @@ func Summary(j *Job) (string, error) {
 	fmt.Fprintf(&b, "### Coverage\n\nReviewed %d of %d files.", c.Reviewed, c.Total)
 	if len(j.Excluded) > 0 {
 		fmt.Fprintf(&b, " %d generated or lock files left out.", len(j.Excluded))
+	}
+	if n := len(j.Unchanged); n > 0 {
+		fmt.Fprintf(&b, " %d more reviewed earlier and unchanged since.", n)
 	}
 	b.WriteString("\n")
 	for _, s := range c.Skipped {

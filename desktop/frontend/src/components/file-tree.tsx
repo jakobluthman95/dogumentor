@@ -118,6 +118,12 @@ export function FileTree({
           section={section}
           onSection={onSection}
           badges={{ reviews: waitingReviews, code: waitingCode + requestCount }}
+          badgeNotes={{
+            code: [
+              requestCount > 0 && `${requestCount} ${requestCount === 1 ? "review request" : "review requests"} not opened yet`,
+              waitingCode > 0 && `${waitingCode} ${waitingCode === 1 ? "project" : "projects"} where an agent is waiting for you`,
+            ].filter((x) => x !== false),
+          }}
           page={page}
           setupProblems={setupProblems}
           onOpenPage={onOpenPage}

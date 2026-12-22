@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { MultiFileDiff, type FileDiffOptions } from "@pierre/diffs/react";
@@ -11,9 +11,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { errorMessage, PRService, type AgentReview, type Finding, type RuleProposal } from "@/lib/api";
 import { diffThemes, diffThemeType } from "@/lib/diff-theme";
 
-export function ResolveControls({ job, finding: f, onChanged }: { job: AgentReview; finding: Finding; onChanged: () => void }) {
+export function ResolveControls({ job, finding: f, onChanged, before }: { job: AgentReview; finding: Finding; onChanged: () => void; before?: ReactNode }) {
   const [busy, setBusy] = useState(false);
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState<"" | "resolved" | "not_needed">("");
+  const needsComment = (f.severity === "critical" || f.severity === "high") && !f.suggestion?.applied;
+  const pick = (kind: "resolved" | "not_needed") => (needsComment ? setWriting(kind) : resolve(kind));
   const [comment, setComment] = useState("");
   const [ruleOpen, setRuleOpen] = useState(false);
   const r = f.resolution;
@@ -35,7 +37,7 @@ export function ResolveControls({ job, finding: f, onChanged }: { job: AgentRevi
     run(
       () => PRService.ResolveFinding(job.id, f.id, kind, text),
       () => {
-        setWriting(false);
+        setWriting("");
         if (text.trim()) setRuleOpen(true);
       },
     );
@@ -78,26 +80,27 @@ export function ResolveControls({ job, finding: f, onChanged }: { job: AgentRevi
           className="grid gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (comment.trim()) resolve("resolved", comment);
+            if (comment.trim()) resolve(writing, comment);
           }}
         >
           <label htmlFor={`resolve-${f.id}`} className="text-xs font-medium">
-            Why is this resolved?
+            {writing === "not_needed" ? "Why isn't this needed?" : "Why is this resolved?"}
           </label>
           <Textarea
             id={`resolve-${f.id}`}
             autoFocus
             rows={3}
             className="text-sm"
-            placeholder={"For example:\nThis app is internal only, so it has no accessibility requirements."}
+            placeholder="The reason, in a sentence or two"
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />
           <span className="text-muted-foreground text-xs">
+            {needsComment && `A ${f.severity} finding needs a reason, unless you apply the suggested change. `}
             Next, Dogumentor asks if agents should follow this in later reviews of the repo.
           </span>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" className="h-7" disabled={busy} onClick={() => setWriting(false)}>
+            <Button type="button" variant="ghost" size="sm" className="h-7" disabled={busy} onClick={() => setWriting("")}>
               Cancel
             </Button>
             <Button type="submit" size="sm" className="h-7" disabled={busy || !comment.trim()}>
@@ -107,8 +110,9 @@ export function ResolveControls({ job, finding: f, onChanged }: { job: AgentRevi
           </div>
         </form>
       ) : (
-        <div className="flex justify-end">
-          <Button variant="outline" size="sm" className="h-7 rounded-r-none" disabled={busy} onClick={() => resolve("resolved")}>
+        <div className="flex items-center">
+          {before}
+          <Button variant="outline" size="sm" className="ml-auto h-7 rounded-r-none" disabled={busy} onClick={() => pick("resolved")}>
             {busy ? <Loader2 className="animate-spin" /> : <Check />}
             Resolve
           </Button>
@@ -118,12 +122,12 @@ export function ResolveControls({ job, finding: f, onChanged }: { job: AgentRevi
                 <ChevronDown />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onCloseAutoFocus={(e) => writing && e.preventDefault()}>
-              <DropdownMenuItem onSelect={() => setWriting(true)}>
+            <DropdownMenuContent align="end" onCloseAutoFocus={(e) => !!writing && e.preventDefault()}>
+              <DropdownMenuItem onSelect={() => setWriting("resolved")}>
                 <MessageSquareText />
                 Resolve with comment…
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => resolve("not_needed")}>
+              <DropdownMenuItem onSelect={() => pick("not_needed")}>
                 <CircleSlash />
                 Resolve as not needed
               </DropdownMenuItem>

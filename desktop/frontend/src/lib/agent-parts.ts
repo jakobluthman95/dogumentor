@@ -47,6 +47,7 @@ export function describePart(part: string, state: string): { tone: Tone; text: s
           ok: { tone: "ok", text: "Reviews you send arrive in the agent by themselves" },
           missing: { tone: "off", text: "Reviews can arrive by themselves once connected" },
           update: { tone: "warn", text: "Needs an update" },
+          approve: { tone: "warn", text: "Set up, but waiting for you to approve the hooks in the agent" },
           notes: { tone: "info", text: "Reviews arrive when the agent next uses a Dogumentor tool" },
         } as Record<string, { tone: Tone; text: string }>
       )[state] ?? { tone: "info", text: state };
@@ -55,6 +56,6 @@ export function describePart(part: string, state: string): { tone: Tone; text: s
 
 export function needsAction(a: Pick<AgentStatus, "instructions" | "tools" | "planHook" | "delivery">) {
   return [a.instructions, a.tools].some((s) => s === "missing" || s === "update") ||
-    [a.planHook, a.delivery].some((s) => s === "missing" || s === "pending");
+    [a.planHook, a.delivery].some((s) => s === "missing" || s === "pending" || s === "update");
 }
 

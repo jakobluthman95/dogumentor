@@ -27,7 +27,7 @@ Every agent with MCP can send plans, docs and code to the app, find docs and wri
 | Agent | Instructions | Tools | Plans open in the app by themselves | Reviews arrive by themselves |
 |---|---|---|---|---|
 | Claude Code | `~/.claude/skills` (a link to the shared copy) | ✓ | ✓ per session, after `dgm review plans app` | ✓ with your next message |
-| Codex | shared | ✓ | – | ✓ with your next message (trust the new hooks once with `/hooks`) |
+| Codex | shared | ✓ | – | ✓ right away when the session is open, else with your next message (trust the new hooks once, see below) |
 | Cursor | shared | ✓ | – | when a new session starts |
 | Gemini CLI | shared | ✓ | ✓ | ✓ with your next message |
 | Antigravity | `~/.gemini/config/skills` (a link) | ✓ | – | ✓ with the agent's next step |
@@ -66,7 +66,6 @@ dgm skill print                    # print it, e.g. to paste into AGENTS.md
 | `review_doc`, `review_plan`, `review_code`, `wait_for_review` | Open a doc, a plan or the agent's code changes in the app and wait for your decision |
 | `pending_reviews` | Pick up reviews you sent from the app, with any images you attached |
 | `start_review`, `review_progress`, `submit_verdict` | Hand the agent the instructions for an agent PR review you started with **Agent review**, report its steps and phases, and finish it with a verdict in Dogumentor's template |
-| `preview_document` | Save a component preview the user asked for with **Generate preview**: the changed components as plain markup, old and new |
 | `find_docs`, `read_doc`, `check_doc` | Search, read and check docs (read-only); `find_docs` also finds whiteboards |
 | `open_in_app` | Show a doc or a whiteboard in the app, for when the agent has something for you to look at |
 | `new_doc`, `update_doc` | Start a doc from its template, and update docs created through Dogumentor |
@@ -78,15 +77,18 @@ dgm skill print                    # print it, e.g. to paste into AGENTS.md
 
 `dgm mcp install --client <agent>` sets up only the tools, and `dgm mcp config` prints the config to add by hand.
 
-Agents without MCP can do the same from a shell: `dgm review <doc>`, `dgm review plan <file>`, `dgm review code`, `dgm review inbox`, `dgm review preview <file>`, `dgm board …`, `dgm new` and `dgm find`.
+Agents without MCP can do the same from a shell: `dgm review <doc>`, `dgm review plan <file>`, `dgm review code`, `dgm review inbox`, `dgm board …`, `dgm new` and `dgm find`.
 
 ### Reviews that arrive right away
 
-A review you send to a running **Claude Code** session (v2.1.224 or later) arrives at once, even when the session is idle: the app posts it to the session's message inbox and the agent starts on it. **Send to** says "right away" for those sessions. Claude Code tells Dogumentor about its inbox through the session hook, so connect it again (`dgm connect claude-code`, or **Update** under **Setup**) after updating Dogumentor.
+A review you send to a running **Claude Code** or **Codex** session arrives at once, even when the session is idle, and the agent starts on it. **Send to** says "right away" for those sessions. The same goes for agent reviews, requests to write a preview setup file and **Ask an agent to fix…**.
 
-- A session that runs without permission prompts holds messages for your approval. To let Dogumentor's reviews in without asking, add `"crossSessionInbound": "accept"` to `~/.claude/settings.json`.
-- A closed session gets the review with your next message there, as before.
+- **Claude Code** (v2.1.224 or later) takes messages in the session's inbox. It tells Dogumentor about the inbox through the session hook, so connect it again (`dgm connect claude-code`, or **Update** under **Setup**) after updating Dogumentor. A session that runs without permission prompts holds messages for your approval. To let Dogumentor's reviews in without asking, add `"crossSessionInbound": "accept"` to `~/.claude/settings.json`.
+- **Codex** gets messages through its own `codex queue` command, which needs no hooks. Dogumentor uses the `codex` on your `PATH` or the one inside the ChatGPT app. Tested with sessions in the ChatGPT app (Codex 0.178.0). If your version doesn't have the command, reviews wait as described below.
+- A closed session gets the review with your next message there. For Codex that takes the hooks, and Codex only runs hooks you trust: after connecting it, open **Settings → Hooks** in the ChatGPT app, or run `/hooks` in Codex in a terminal, and trust Dogumentor's. **Setup** reminds you until it's done.
 - Other agents that wake up when a background command finishes can keep `dgm review watch` running: it exits when a review arrives, which wakes the agent.
+
+If Codex imported its hooks from another agent, **Setup** shows that Codex needs an update. **Update** (or `dgm connect codex`) replaces Dogumentor's copied hooks with the right ones and leaves other tools' hooks alone.
 
 ### Orca
 
