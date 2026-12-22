@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jakobluthman95/dogumentor/internal/board"
 	"github.com/jakobluthman95/dogumentor/internal/check"
 	"github.com/jakobluthman95/dogumentor/internal/connect"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
@@ -41,6 +42,7 @@ Usage:
   dgm notion ...   sync docs to Notion (API token or ntn CLI; see dgm notion --help)
   dgm share ...    share a doc by secret link (GitHub gist; see dgm share --help)
   dgm review ...   review docs and plans in the desktop app (see dgm review --help)
+  dgm board ...    whiteboards (Excalidraw) in the docs folder (see dgm board --help)
   dgm connect ...  set up an agent: skill, MCP server and hooks (see dgm connect --help)
   dgm mcp ...      MCP server for agents: reviews and doc search (see dgm mcp --help)
   dgm docs own <file>  let agents update an existing doc through MCP (update_doc)
@@ -184,6 +186,12 @@ func main() {
 	}
 	if len(args) > 0 && args[0] == "review" {
 		if err := review.Run(dir, args[1:]); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "board" {
+		if err := board.Run(dir, args[1:]); err != nil {
 			fail(err)
 		}
 		return

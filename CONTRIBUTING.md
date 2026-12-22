@@ -45,6 +45,8 @@ cd desktop/frontend && pnpm test
 | `internal/codereview/` | Code review: changes against the base branch, PR comments, snapshots of folders that aren't git repos |
 | `internal/jsonedit/` | Editing JSON config files while keeping their key order |
 | `internal/notion/` | `dgm notion`: sync state, diffs, API or `ntn` backends, databases, image uploads |
+| `internal/ghcli/` | Running the GitHub CLI with its own login (tokens left out), and checking it's installed and logged in |
+| `internal/pr-review/` (package `prreview`) | Review requests: finding them with gh, importing a PR into a worktree, static checks, agent reviews (steps, verdict, applying suggestions) |
 | `internal/share/` | `dgm share`: gists via the GitHub API or `gh` |
 | `internal/skill/`, `skills/dogumentor/` | The bundled agent skill and `dgm skill` |
 | `internal/setup/` | `dgm init`, `dgm doctor`, `dgm new`, settings loading, moving an old mdv setup, the first-run docs folder and its `welcome.md` |

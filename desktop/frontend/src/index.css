@@ -278,36 +278,18 @@
   background-color: color-mix(in oklab, var(--info) 32%, transparent);
 }
 
-.dgm-comment-glyph {
-  cursor: pointer;
+.dgm-diff {
+  --diffs-font-family: var(--font-mono);
+  --diffs-font-size: 12.5px;
+  --diffs-line-height: 19px;
+  --diffs-addition-color: var(--success);
+  --diffs-deletion-color: var(--danger);
+  --diffs-header-font-family: var(--font-sans);
 }
 
-.dgm-comment-glyph::before {
-  content: "+";
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
-  border-radius: 4px;
-  background: var(--primary);
-  color: white;
-  font-weight: 700;
-  font-size: 13px;
-  line-height: 1;
-}
-
-.dgm-commented {
-  background-color: color-mix(in oklab, var(--highlight) 18%, transparent);
-}
-
-.dgm-commented-active {
-  background-color: color-mix(in oklab, var(--highlight) 34%, transparent);
-}
-
-.dgm-zone {
-  z-index: 10;
+.dgm-diff-doc {
+  --diffs-font-size: 13px;
+  --diffs-line-height: 20px;
 }
 
 .doc-prose {

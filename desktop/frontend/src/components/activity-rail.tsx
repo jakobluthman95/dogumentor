@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
-import { CircleHelp, FileDiff, Library, ListChecks, Settings, Wrench } from "lucide-react";
+import { CircleHelp, FileDiff, Library, ListChecks, PenTool, Settings, Wrench } from "lucide-react";
+import { preloadExcalidraw } from "@/lib/excalidraw";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export type Section = "docs" | "reviews" | "code";
+export type Section = "docs" | "reviews" | "code" | "boards";
 
 export const sections: {
   id: Section;
@@ -15,6 +16,7 @@ export const sections: {
   { id: "docs", label: "Docs", icon: Library, key: "⌘1" },
   { id: "reviews", label: "Plan review", hint: "Plans and docs from your agents", icon: ListChecks, key: "⌘2" },
   { id: "code", label: "Code review", hint: "Changes in your projects", icon: FileDiff, key: "⌘3" },
+  { id: "boards", label: "Whiteboards", hint: "Drawings for you and your agents", icon: PenTool, key: "⌘4" },
 ];
 
 type Props = {
@@ -39,6 +41,7 @@ export function ActivityRail({ section, onSection, badges, page, setupProblems, 
           active={section === s.id && page === null}
           badge={badges[s.id]}
           onClick={() => onSection(s.id)}
+          onHover={s.id === "boards" ? preloadExcalidraw : undefined}
         >
           <s.icon className="size-5" />
         </RailButton>
@@ -64,6 +67,7 @@ function RailButton({
   badge,
   dot,
   onClick,
+  onHover,
   children,
 }: {
   label: string;
@@ -71,6 +75,7 @@ function RailButton({
   badge?: number;
   dot?: boolean;
   onClick: () => void;
+  onHover?: () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -79,6 +84,8 @@ function RailButton({
         <button
           type="button"
           onClick={onClick}
+          onPointerEnter={onHover}
+          onFocus={onHover}
           aria-label={label}
           aria-current={active ? "page" : undefined}
           className={cn(

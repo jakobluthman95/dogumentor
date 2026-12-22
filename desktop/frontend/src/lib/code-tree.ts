@@ -1,6 +1,6 @@
 import { buildTree, type TreeNode } from "./tree.ts";
 
-/** A folder tree of changed paths, with single-child folders merged ("apps/web-app/pages"). */
+/** A folder tree of changed paths, with single-child folders merged ("apps/web/pages"). */
 export function codeTree(paths: string[]): TreeNode[] {
   const nodes = buildTree(paths.map((rel) => ({ rel }) as never));
   const compact = (n: TreeNode): TreeNode => {

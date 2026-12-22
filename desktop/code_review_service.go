@@ -6,11 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/jakobluthman95/dogumentor/internal/codereview"
+	"github.com/jakobluthman95/dogumentor/internal/pr-review"
+	"github.com/jakobluthman95/dogumentor/internal/preview"
 	"github.com/jakobluthman95/dogumentor/internal/review"
 	"github.com/jakobluthman95/dogumentor/internal/settings"
 )
@@ -21,6 +25,9 @@ import (
 type CodeReviewService struct {
 	dir     string
 	reviews *ReviewService
+
+	hostsOnce sync.Once
+	hosts     *preview.Hosts
 }
 
 // RepoStatus is a listed repo as the sidebar shows it.
@@ -217,7 +224,9 @@ func (s *CodeReviewService) Open(path, base string) (*CodeSession, error) {
 	choice := codereview.BaseChoice{Ref: base, Reason: "chosen"}
 	if base == "" {
 		var pr *codereview.PR
-		if owner, name, err := codereview.GitHubRepo(root); err == nil {
+		if imp := prreview.ImportedAt(root); imp != nil {
+			pr = importedPR(imp)
+		} else if owner, name, err := codereview.GitHubRepo(root); err == nil {
 			pr, _ = codereview.FindPR(owner, name, branch)
 		}
 		choice = codereview.DetectBase(root, branch, pr, rules)
@@ -258,8 +267,21 @@ func (s *CodeReviewService) Previous(reviewID, path string) (string, bool) {
 	return content, ok
 }
 
-// PullRequest returns the branch's open PR and its review threads.
+func importedPR(imp *prreview.Imported) *codereview.PR {
+	return &codereview.PR{Number: imp.Number, Title: imp.Title, URL: imp.URL, Base: imp.Base, Head: imp.Head, Author: imp.Author}
+}
+
+// PullRequest returns the branch's open PR and its review threads. An
+// imported PR's worktree has a branch of its own, so it's looked up by number.
 func (s *CodeReviewService) PullRequest(root string) (*PRInfo, error) {
+	if imp := prreview.ImportedAt(root); imp != nil {
+		owner, name, _ := strings.Cut(imp.Repo, "/")
+		fb, err := codereview.Feedback(owner, name, imp.Number)
+		if err != nil {
+			return nil, err
+		}
+		return &PRInfo{PR: importedPR(imp), Feedback: fb}, nil
+	}
 	owner, name, err := codereview.GitHubRepo(root)
 	if err != nil {
 		return nil, err

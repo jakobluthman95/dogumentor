@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -66,6 +67,29 @@ type Agent struct {
 	// SessionEnv is the variable holding the session ID in commands the
 	// agent runs, when it sets one.
 	SessionEnv string
+	// InboxEnv holds the variables with the session's message inbox socket
+	// and its token, in hook commands; a review posted there arrives at once.
+	InboxEnv [2]string
+	// RepoInstructions are the instruction files the agent reads from a
+	// repo's root, which code review also reads as review instructions.
+	RepoInstructions []string
+}
+
+// SharedRepoInstructions is the instruction file most agents read.
+const SharedRepoInstructions = "AGENTS.md"
+
+// RepoInstructionFiles lists every agent's repo instruction files, the
+// shared one first, without repeats.
+func RepoInstructionFiles() []string {
+	out := []string{SharedRepoInstructions}
+	for _, a := range list {
+		for _, f := range a.RepoInstructions {
+			if !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }
 
 var list = []Agent{
@@ -76,7 +100,9 @@ var list = []Agent{
 		SkillDir: ".claude/skills",
 		MCP:      MCP{Format: MCPCommand},
 		PlanHook: true, Delivery: DeliverPush, PermissionModes: true,
-		SessionEnv: "CLAUDE_CODE_SESSION_ID",
+		SessionEnv:       "CLAUDE_CODE_SESSION_ID",
+		InboxEnv:         [2]string{"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN"},
+		RepoInstructions: []string{"CLAUDE.md"},
 	},
 	{
 		ID: "codex", Label: "Codex",
@@ -88,8 +114,9 @@ var list = []Agent{
 	},
 	{
 		ID: "cursor", Label: "Cursor", Note: "also Grok Build",
-		ClientNames: []string{"cursor-vscode", "cursor"},
-		Commands:    []string{"cursor-agent", "cursor"}, Apps: []string{"Cursor.app"}, Dirs: []string{".cursor"},
+		RepoInstructions: []string{".cursorrules"},
+		ClientNames:      []string{"cursor-vscode", "cursor"},
+		Commands:         []string{"cursor-agent", "cursor"}, Apps: []string{"Cursor.app"}, Dirs: []string{".cursor"},
 		ReadsShared: true,
 		MCP:         MCP{Format: MCPJSON, Files: []string{".cursor/mcp.json"}, Section: "mcpServers"},
 		Delivery:    DeliverSession,
@@ -101,6 +128,7 @@ var list = []Agent{
 		ReadsShared: true,
 		MCP:         MCP{Format: MCPJSON, Files: []string{".gemini/settings.json"}, Section: "mcpServers"},
 		PlanHook:    true, Delivery: DeliverPush,
+		RepoInstructions: []string{"GEMINI.md"},
 	},
 	{
 		ID: "antigravity", Label: "Antigravity",

@@ -135,3 +135,37 @@ func TestProgressWriter(t *testing.T) {
 	none := &progressWriter{report: func(float64) { t.Fatal("no size, no progress") }}
 	none.Write(make([]byte, 3))
 }
+
+func TestCheckWhileReleaseIsUploading(t *testing.T) {
+	sums := "aaa  dogumentor_0.7.1_darwin_arm64.tar.gz\n"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			if r.Header.Get("If-None-Match") == `"v1"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("ETag", `"v1"`)
+			fmt.Fprintf(w, `{"tag_name":"v0.7.1","assets":[
+				{"name":"Dogumentor-macos.zip","browser_download_url":"%[1]s/zip"},
+				{"name":"checksums.txt","browser_download_url":"%[1]s/sums"}]}`, srv.URL)
+		case "/sums":
+			fmt.Fprint(w, sums)
+		}
+	}))
+	defer srv.Close()
+
+	s := &UpdateService{api: srv.URL + "/latest", client: srv.Client()}
+	s.state.Current = "0.7.0"
+	st, _ := s.Check()
+	if st.CanInstall || !strings.Contains(st.Blocked, "still being published") || s.nextCheck() != checkSoon {
+		t.Fatalf("half-uploaded release: %+v, next %v", st, s.nextCheck())
+	}
+
+	sums += "beef  Dogumentor-macos.zip\n"
+	st, _ = s.Check()
+	if s.sum != "beef" || strings.Contains(st.Blocked, "still being published") || s.nextCheck() != checkEvery {
+		t.Fatalf("checksum not picked up after a 304: %+v (sum %q)", st, s.sum)
+	}
+}

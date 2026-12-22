@@ -10,6 +10,7 @@ import {
   type Rule,
 } from "@/lib/api";
 import { patternToText, textToPattern } from "@/lib/rule-text";
+import { RepoInstructionsSummary } from "@/components/repo-review-instructions";
 
 export function BranchSettings({
   onReposChanged,
@@ -52,16 +53,22 @@ export function BranchSettings({
         </ol>
         <p>
           <b>Rules are only needed</b> in repos where different kinds of
-          branches merge into different places. For example, in web-monorepo,
-          auth-client branches merge into <code>auth/staging</code> and
-          everything else into <code>main</code>. The rule "branch name contains{" "}
-          <code>auth-client</code> → compare with <code>auth/staging</code>"
-          says exactly that.
+          branches merge into different places. For example, mobile
+          branches may merge into <code>mobile/develop</code> and everything
+          else into <code>main</code>. The rule for that is "branch name
+          contains <code>mobile</code> → compare with{" "}
+          <code>mobile/develop</code>".
         </p>
         <p className="text-muted-foreground">
           <b>Suggest rules</b> looks at the repo's merged pull requests to
           propose them. You can always pick a different base at the top of a
           review, and it's remembered for that branch.
+        </p>
+        <p className="text-muted-foreground">
+          <b>Agent review instructions</b>, under each repo, tell agents how to
+          review that repo: what matters most, what blocks a merge, and what to
+          leave alone. They come before the repo's own instruction
+          files and Dogumentor's review guide, which are used together.
         </p>
       </section>
       {!repos ? (
@@ -206,7 +213,7 @@ function RepoRules({
                 >
                   <Input
                     className="h-8 font-mono text-xs"
-                    placeholder="auth-client"
+                    placeholder="mobile"
                     value={r.text}
                     onChange={(e) =>
                       edit(
@@ -219,7 +226,7 @@ function RepoRules({
                   <ArrowRight className="text-muted-foreground size-4" />
                   <Input
                     className="h-8 font-mono text-xs"
-                    placeholder="auth/staging"
+                    placeholder="mobile/develop"
                     value={r.base}
                     onChange={(e) =>
                       edit(
@@ -270,6 +277,7 @@ function RepoRules({
           </div>
         </>
       )}
+      <RepoInstructionsSummary root={repo.path} name={repo.name} />
     </section>
   );
 }

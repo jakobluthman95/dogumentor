@@ -11,6 +11,7 @@ const checkHelp: Record<string, [string, string?]> = {
   docs: ["setup"],
   notion: ["notion", "connecting-notion"],
   github: ["sharing", "connecting-github"],
+  gh: ["app", "review-requests"],
   git: ["setup", "requirements"],
   skill: ["agents", "the-skill"],
 };

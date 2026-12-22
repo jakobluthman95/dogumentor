@@ -37,6 +37,7 @@ var hookFiles = map[string]hookFile{
 		style: "groups", top: "hooks", quiet: true,
 		specs: []hookSpec{
 			{event: "PermissionRequest", matcher: "ExitPlanMode", ours: "plan", timeout: 86400},
+			{event: "SessionStart", matcher: "startup|resume", ours: "session", timeout: 10},
 			{event: "UserPromptSubmit", ours: "prompt", timeout: 10},
 		},
 		planOf: "PermissionRequest/ExitPlanMode",

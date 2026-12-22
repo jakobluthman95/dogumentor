@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/jakobluthman95/dogumentor/internal/connect"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
@@ -24,6 +25,10 @@ func init() {
 	application.RegisterEvent[string](EventStatusChanged)
 	application.RegisterEvent[string](EventReviewChanged)
 	application.RegisterEvent[string](EventUpdateChanged)
+	application.RegisterEvent[string](EventBoardsChanged)
+	application.RegisterEvent[string](EventBoardRequest)
+	application.RegisterEvent[string](EventPRsChanged)
+	application.RegisterEvent[string](EventPROpen)
 }
 
 func main() {
@@ -46,6 +51,8 @@ func main() {
 	}
 
 	reviews := newReviewService(dir)
+	boards := newBoardService(dir, reviews)
+	reviews.boards = boards
 
 	mux := http.NewServeMux()
 	mux.Handle(render.AssetPrefix, docAssets(dir))
@@ -54,17 +61,19 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "Dogumentor",
 		Description: "Markdown docs viewer with Notion sync",
-		Services: []application.Service{
+		Services: append([]application.Service{
 			application.NewService(&DocsService{dir: dir}),
 			application.NewService(&NotionService{dir: dir, plans: newPlans[pushPlan]()}),
 			application.NewService(&ShareService{dir: dir, plans: newPlans[sharePlan]()}),
 			application.NewService(&HistoryService{dir: dir}),
 			application.NewService(reviews),
+			application.NewService(boards),
 			application.NewService(&CodeReviewService{dir: dir, reviews: reviews}),
+			application.NewService(newPRService(reviews)),
 			application.NewService(&SetupService{dir: dir, plans: newPlans[*connect.Plan]()}),
 			application.NewService(&watcher{dir: dir}),
 			application.NewService(newUpdateService()),
-		},
+		}, debugServices...),
 		Assets: application.AssetOptions{Handler: mux},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -82,6 +91,10 @@ func main() {
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
 		URL: "/",
+	})
+
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		keepRunningWhenHidden(reviews.win)
 	})
 
 	if err := app.Run(); err != nil {

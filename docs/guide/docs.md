@@ -30,19 +30,19 @@ Every new doc starts with an **agent index**: YAML frontmatter that tells an age
 
 ```yaml
 ---
-ticket: TAP-4968
-repo: web-monorepo
-apps: [web-app]
+ticket: ABC-120
+repo: my-repo
+apps: [web]
 type: investigation        # investigation | plan | summary | how-to | reference | bug
 status: done               # in-progress | done | regressed | abandoned | superseded
 summary: >
-  web-app can drop Axios for Nuxt $fetch; api-sdk already uses HttpAdapter.
-keywords: [axios, fetch, ofetch, http]
-paths: [packages/http, packages/api-sdk]
-pr: 1787
+  The web app can drop Axios for the built-in fetch; the api package already has.
+keywords: [axios, fetch, http]
+paths: [packages/http, packages/api]
+pr: 42
 caveats:
-  - Interceptors move to ofetch hooks
-related: [TAP-4398]
+  - Interceptors move to the API client
+related: [ABC-98]
 updated: 2026-11-16
 ---
 ```
@@ -58,14 +58,14 @@ Read-only, best match first, with no index file to keep in sync:
 
 ```sh
 dgm find axios fetch                       # words: ticket, keywords, paths, title, summary, caveats, text
-dgm find --ticket TAP-4968                 # a ticket, and docs that list it under related
-dgm find --repo web-monorepo --app web-app --status in-progress
+dgm find --ticket ABC-120                  # a ticket, and docs that list it under related
+dgm find --repo my-repo --app web --status in-progress
 dgm find --path packages/http              # docs whose paths overlap a folder or file
 dgm find fetch --json                      # for agents: full index, score, and why it matched
 dgm find --unindexed                       # docs without an agent index
 ```
 
-Docs without an index still match: their repo and app come from the folder (`{repo}/{app}/…`) and the ticket from the file name (`TAP-1234-…`).
+Docs without an index still match: their repo and app come from the folder (`{repo}/{app}/…`) and the ticket from the file name (`ABC-1234-…`).
 
 ## Templates: `dgm new` and `dgm check`
 
@@ -81,8 +81,8 @@ Each doc type has a fixed set of sections, so a later reader can jump straight t
 | `reference` | Overview · Details · Gotchas |
 
 ```sh
-dgm new summary TAP-333 fetch-header-bug   # skeleton with the agent index filled in
-dgm check web-monorepo/web-app/TAP-333-fetch-header-bug.md
+dgm new summary ABC-333 fetch-header-bug   # skeleton with the agent index filled in
+dgm check my-repo/web/ABC-333-fetch-header-bug.md
 dgm check --all                            # every doc with an agent index
 ```
 
@@ -95,19 +95,19 @@ A merged PR isn't proof the work holds up. These fields make dependencies visibl
 
 ```yaml
 merged: 2026-11-23         # when the PR merged; signals are checked from here
-builds_on: [TAP-222]       # earlier work this relies on
+builds_on: [ABC-222]       # earlier work this relies on
 verification:
   - Unit tests in packages/http; manually tested login in staging
 issues:                    # problems found later
-  - ticket: TAP-555
+  - ticket: ABC-555
     found: 2026-12-07
     note: $fetch drops custom headers on retries
-    fixed_by: TAP-556
+    fixed_by: ABC-556
 ```
 
 ```sh
-dgm signals TAP-222        # warning signs since the merge (read-only)
-dgm impact TAP-222         # everything that builds on it, directly or indirectly (read-only)
+dgm signals ABC-222        # warning signs since the merge (read-only)
+dgm impact ABC-222         # everything that builds on it, directly or indirectly (read-only)
 ```
 
 - **`dgm signals`** reports fix, revert and regression commits on the doc's `paths` in your local clone (`~/dev/<repo>`, or `DGM_REPOS_DIR`), a reverted PR if `gh` is available, and recorded issues. Anything it couldn't check is listed as **not checked**, never as clean. Jira and Sentry aren't checked by Dogumentor.

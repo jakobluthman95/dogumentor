@@ -46,9 +46,13 @@ var adapters = map[string]adapter{
 		parse: func(_ string, raw map[string]any) hookEvent {
 			return hookEvent{SessionID: str(raw, "session_id"), Cwd: str(raw, "cwd"), Plan: str(raw, "tool_input", "plan")}
 		},
-		context: func(_ string, text string, out io.Writer) error {
+		context: func(event string, text string, out io.Writer) error {
+			name := "UserPromptSubmit"
+			if event == HookSession {
+				name = "SessionStart"
+			}
 			return writeJSON(out, map[string]any{"hookSpecificOutput": map[string]any{
-				"hookEventName": "UserPromptSubmit", "additionalContext": text}})
+				"hookEventName": name, "additionalContext": text}})
 		},
 		plan: func(res *planResult, out io.Writer) error {
 			var decision map[string]any
@@ -215,6 +219,9 @@ func RunHook(dir, agentID, event string, in io.Reader, out io.Writer, now time.T
 				s.Cwd = ev.Cwd
 			}
 		})
+		if a, ok := agents.Find(agentID); ok && a.InboxEnv[0] != "" {
+			_ = RecordInbox(ev.SessionID, os.Getenv(a.InboxEnv[0]), os.Getenv(a.InboxEnv[1]), now)
+		}
 		text := InboxText(TakeInbox(dir, []string{TargetSession + ev.SessionID}, now))
 		if text == "" {
 			return nil

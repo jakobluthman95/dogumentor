@@ -35,7 +35,7 @@ func HashBytes(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TitleFromFile turns "TAP-123-some-topic.md" into "TAP-123 some topic".
+// TitleFromFile turns "ABC-123-some-topic.md" into "ABC-123 some topic".
 func TitleFromFile(rel string) string {
 	name := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
 	words := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })

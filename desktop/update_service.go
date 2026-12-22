@@ -29,6 +29,7 @@ const (
 	updateRepoAPI      = "https://api.github.com/repos/jakobluthman95/dogumentor/releases/latest"
 	appZip             = "Dogumentor-macos.zip"
 	checkEvery         = 10 * time.Minute
+	checkSoon          = time.Minute
 )
 
 // UpdateState is what the app knows about newer releases.
@@ -37,6 +38,8 @@ type UpdateState struct {
 	Latest     string `json:"latest"`
 	Available  bool   `json:"available"`
 	CanInstall bool   `json:"canInstall"`
+	// Blocked says why an available release can't be installed from the app.
+	Blocked    string `json:"blocked"`
 	NotesURL   string `json:"notesUrl"`
 	CheckedAt  string `json:"checkedAt"`
 	Checking   bool   `json:"checking"`
@@ -99,7 +102,7 @@ func (s *UpdateService) ServiceStartup(ctx context.Context, _ application.Servic
 				return
 			case <-t.C:
 				_, _ = s.Check()
-				t.Reset(checkEvery)
+				t.Reset(s.nextCheck())
 			}
 		}
 	}()
@@ -132,6 +135,16 @@ func (s *UpdateService) Check() (UpdateState, error) {
 	var sum string
 	if err == nil && rel != nil {
 		sum, err = s.fetchChecksum(rel)
+	} else if err == nil {
+		s.mu.Lock()
+		known, haveSum := s.release, s.sum != ""
+		s.mu.Unlock()
+		if known != nil && !haveSum {
+			if sum, err = s.fetchChecksum(known); err == nil {
+				rel = known
+				newTag = etag
+			}
+		}
 	}
 
 	s.mu.Lock()
@@ -162,7 +175,24 @@ func (s *UpdateService) apply() {
 	p, err := dgmCLI()
 	s.state.ManagesCLI = err == nil && p == managedCLI()
 	_, appErr := currentApp()
-	s.state.CanInstall = s.state.Available && s.sum != "" && s.release.asset(appZip) != "" && appErr == nil
+	s.state.Blocked = ""
+	switch {
+	case !s.state.Available:
+	case s.sum == "" || s.release.asset(appZip) == "":
+		s.state.Blocked = "v" + s.state.Latest + " is still being published (the app or its checksum isn't uploaded yet). Dogumentor checks again in a minute."
+	case appErr != nil:
+		s.state.Blocked = "This copy of Dogumentor isn't an installed app (" + appErr.Error() + "), so download the release from its page instead."
+	}
+	s.state.CanInstall = s.state.Available && s.state.Blocked == ""
+}
+
+func (s *UpdateService) nextCheck() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Available && !s.state.CanInstall && s.release != nil && (s.sum == "" || s.release.asset(appZip) == "") {
+		return checkSoon
+	}
+	return checkEvery
 }
 
 func (s *UpdateService) fetchRelease(etag string) (*ghRelease, string, error) {

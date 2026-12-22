@@ -1,6 +1,6 @@
 ---
 name: dogumentor
-description: Find, write, update, push to Notion or share by secret link the local Markdown documentation kept in the Dogumentor docs folder. Use before starting work on a ticket or change (to find earlier docs with `dgm find`), and whenever documentation, findings, plans, notes or a work summary are written, updated, moved, uploaded to Notion (`dgm notion`), shared by link (`dgm share`) or reviewed in the Dogumentor desktop app (`dgm review`), in any repository. Also use before planning, to ask whether the plan should be reviewed in the Dogumentor desktop app.
+description: Find, write, update, push to Notion or share by secret link the local Markdown documentation kept in the Dogumentor docs folder. Use before starting work on a ticket or change (to find earlier docs with `dgm find`), and whenever documentation, findings, plans, notes or a work summary are written, updated, moved, uploaded to Notion (`dgm notion`), shared by link (`dgm share`) or reviewed in the Dogumentor desktop app (`dgm review`), in any repository. Also use when Dogumentor sends an agent PR review request (a review id starting with `ar-`). Also use before planning, to ask whether the plan should be reviewed in the Dogumentor desktop app.
 ---
 
 # Dogumentor docs
@@ -14,14 +14,15 @@ This file follows the open Agent Skills format (`SKILL.md`). Agents without skil
 Earlier docs often already explain the code, decisions and pitfalls behind a new task. Before you start work on a ticket or a change in a repo, search the docs folder:
 
 ```sh
-dgm find --json --ticket TAP-1234
-dgm find --json --repo web-monorepo fetch headers
+dgm find --json --ticket ABC-1234
+dgm find --json --repo my-repo fetch headers
 ```
 
 - Search with the ticket, the repo (and app, `--app`), and 2–4 key terms from the task. Use `--path` for a folder or file you'll change.
 - `dgm find` is read-only. Results are ranked, say why they matched, and include each doc's agent index: summary, status, PR and caveats. Docs without an index are matched by text, folder and file name.
+- With the MCP tools, `find_docs` runs the same search and also lists matching whiteboards under `boards`, by title, path and the text on them.
 - Read the summary and caveats of the top matches, and open the docs that are relevant.
-- Tell the user which earlier docs you found and how they affect the plan, for example "TAP-4968 notes that interceptors moved to ofetch hooks".
+- Tell the user which earlier docs you found and how they affect the plan, for example "ABC-120 notes that the interceptors moved to the API client".
 
 ## Agent index (every new doc)
 
@@ -29,21 +30,21 @@ Every new doc starts with an **agent index**: YAML frontmatter that lets agents 
 
 ```yaml
 ---
-ticket: TAP-1234                 # if there is one
-repo: web-monorepo               # required: repo folder name
-apps: [web-app]                  # monorepo apps or packages involved
+ticket: ABC-1234                 # if there is one
+repo: my-repo                    # required: repo folder name
+apps: [web]                      # monorepo apps or packages involved
 type: investigation              # required: investigation | plan | summary | how-to | reference | bug
 status: in-progress              # required: in-progress | done | regressed | abandoned | superseded
 summary: >                       # required: 1–3 sentences, what was done or found, and how
-  Replaced axios with Nuxt $fetch in web-app; api-sdk keeps its HttpAdapter.
-keywords: [axios, fetch, ofetch] # required: terms someone would search for
+  Replaced axios with the built-in fetch in the web app; the api package keeps its adapter.
+keywords: [axios, fetch]         # required: terms someone would search for
 paths: [packages/http]           # key files or folders changed or studied
-branch: tap-1234-remove-axios
-pr: 1787                         # number or URL, once there is one
+branch: abc-1234-remove-axios
+pr: 42                           # number or URL, once there is one
 caveats:                         # what future work must know
-  - Interceptors moved to ofetch hooks (onRequest, onResponseError)
-related: [TAP-4398]              # tickets or doc paths
-builds_on: [TAP-4968]            # earlier work this relies on (confirmed with the user, see below)
+  - Interceptors moved to the API client
+related: [ABC-98]                # tickets or doc paths
+builds_on: [ABC-120]             # earlier work this relies on (confirmed with the user, see below)
 verification:                    # how the work was checked
   - Unit tests in packages/http; manually tested login in staging
 merged: 2026-11-27               # when the PR merged
@@ -51,7 +52,7 @@ issues: []                       # problems found later: {ticket, found, note, f
 created: 2026-11-27
 updated: 2026-11-27              # required
 ---
-# 🔍 TAP-1234: Remove axios from web-app
+# 🔍 ABC-1234: Remove axios from the web app
 ```
 
 - The summary says **what** and **how**, not just the topic.
@@ -215,12 +216,16 @@ The Dogumentor desktop app lets the user comment on selected passages of a plan 
 | Get a plan reviewed | `review_plan`, then `wait_for_review` | `dgm review plan <file or ->` |
 | Get your code changes reviewed | `review_code`, then `wait_for_review` | `dgm review code [--base <branch>]` |
 | Pick up reviews the user sent from the app | `pending_reviews` | `dgm review inbox` |
+| Be woken when the user sends a review | | `dgm review watch`, in the background |
+| Save a component preview the user asked for | `preview_document` | `dgm review preview <file.json or ->` |
 | Read one review again | | `dgm review show <id>` |
+| Show a doc or a board in the app | `open_in_app` | |
 
 - **Waiting for a decision:** `wait_for_review` returns within a minute. While the status is `waiting`, call it again; the user may take a while. The shell commands wait until the user decides, so run them in the background with a long timeout if your tools allow it, and don't kill them to finish early.
 - **Approved:** go ahead. **Changes:** first tell the user briefly that you got their comments and what you'll change, then address every comment; for a plan, revise it and review the new version (`review_plan` with `previous_review_id`). **Dismissed:** ask the user how to continue.
 - **Code review comments** come with the file, the lines and the code they refer to, and say when a comment came from a reviewer on the pull request. Fix each one, then call `review_code` again so the user sees what changed since their review.
 - **Reviews sent from the app:** check `pending_reviews` (or `dgm review inbox`) at the start of a task, and whenever a tool result says reviews are waiting. Address each comment. The usual rules for docs still apply: only edit docs you created, and ask first otherwise.
+- **Reviews that arrive by themselves:** for agents with a session inbox, the app posts a review straight into your session, so it may arrive as a new message while you're idle. Treat it like a review from `pending_reviews`. Other agents that wake up when a background command finishes can keep `dgm review watch` running in the background: it exits and prints the review when one arrives. Start it again afterwards.
 
 **Before planning:** with the other pre-planning questions (such as whether the plan should be documented), ask whether the user wants to review the plan in the Dogumentor desktop app or in the editor.
 
@@ -231,3 +236,56 @@ Some agents can open their plans in the app by themselves when plan mode ends (`
 ### Writing docs through the MCP tools
 
 When you have the Dogumentor MCP tools, start docs with `new_doc` and change them with `update_doc` (pass the `hash` from `read_doc`), instead of writing files in the docs folder yourself. `update_doc` only accepts docs created through Dogumentor; for any other doc, ask the user first. Run `check_doc` before you report a doc as done.
+
+### Component previews
+
+In code review, the user can ask for a preview of a changed UI component, in any framework. You write a short, framework-free **preview document**; Dogumentor checks it against the source and renders the old and new version side by side, with the project's own Tailwind and CSS, and checks it for accessibility. Requests come as a message ("Dogumentor asks for a component preview of …") naming the file, the repo and where the old version is. **Only make a preview when such a request arrives:** the user starts each one with Generate preview, and Dogumentor refuses previews for files without an open request. Never decide on your own that a preview is needed.
+
+1. **One preview per changed component, showing the whole component.** Compare the two versions and, for each change, pick the component (or the self-contained block, such as a card, a form row or a dialog) that contains it, and render all of it with the change in place. If a label was added inside a time slot, the target is the whole time slot with the label in it. Don't split a component into parts: show its states (selected, loading, licensed or not) as `cases` of the one target. Don't render the page around it: if a page only changes one button's props, the target is that button, rendered through its component's template. Separate components that do different things are separate targets (tabs in the app); when they affect each other (a filter that changes which slots show), make one target of the section that holds both. If nothing visible changed (logic or text only), save the document with `skipped` and a one-line reason.
+2. **Write the markup:** plain HTML for each target, once as `old` and once as `new` (leave one out when the piece is new or removed).
+   - Work out the final classes the code produces: `:class`, `clsx`, `cva`, colour maps, props. Every class must appear in the source; list the extra files the classes come from (child components, style maps) in `sources`.
+   - **Keep the real accessibility:** the same elements (`button`, `a`, `h2`, `input`…), and the same `role`, `aria-*`, `alt`, `for`, `tabindex`, `type` and `title` as the source, including attributes set on a component's use. Never add, drop or change them. A child that doesn't matter for the change can be a simple box, but keep its real element and role.
+   - Put `pv-line="42"` on every element: the line in the changed file it comes from, or `pv-line="path/to/Child.vue:12"` for a line in another file. For the root element of a child component, point `pv-line` at the element in the component's file and `pv-use="42"` (or `pv-use="path:line"`) at where the component is used, so attributes set there are checked too.
+   - **Render child components in full:** every element and class from a child component's template goes in, such as the pill around a tag or the wrapper around a price. Never replace a child with plain text, a bare `<span>` or a stand-in. The source check flags elements of the files you use that are missing from the preview.
+   - **Components from packages** (from `node_modules` rather than the project's own files). The preview must match what they really render, so read each one in `node_modules`, the version that's installed:
+     - **Renderless** (it only passes slot props or render props to what's inside it, adding no element of its own): add no element for it. Render what's inside, with `pv-line` pointing at the lines in your file, and model what those props control (such as an error state) as `state` in `cases`.
+     - **It ships templates** (`.vue`, `.svelte` and the like): render its elements in full and point `pv-line` at the package's file (`pv-line="node_modules/<package>/src/Select.vue:12"`), so it's checked like the project's own files.
+     - **It draws its elements in built code:** find where in the installed package each element is created, and write the element with the same tag and every `role`, `aria-*` and `data-*` attribute that code sets. Mark it `pv-lib="<id>"` instead of `pv-line` (add `pv-use` for the line where the component is used), and add an entry to the target's `libs`: `{"id": "<id>", "package": "<package>", "file": "node_modules/<package>/dist/index.mjs", "line": 120, "endLine": 131, "tag": "button", "attrs": ["role", "aria-expanded", "data-state"], "optional": ["aria-controls"]}`. `attrs` are what the code always sets; `optional` are what it sets only in some states (such as `aria-controls` only while open, or a value that's `undefined` otherwise), which the element may leave out. For minified code, give byte offsets `at` and `until` instead of lines (`grep -bo` finds them). Cite only the code that creates that one element, at most 20,000 bytes; Dogumentor checks that it creates the tag and sets those attributes, and flags any `role`, `aria-*` or `data-*` it sets that the preview leaves out, and any other element it creates. Show values decided while the page runs (open or closed, selected or not) as `cases`.
+     - **The package has its own stylesheet:** copy the rules the component needs into `css`, each with `pv-from="node_modules/<package>/<file>:<line>"`.
+     - **The package isn't installed:** say so in the target's `reason` and leave out `file`; the element is then shown as not checked.
+   - **Copy drawings exactly:** SVGs, icons and placeholders come from their component's source, shape for shape. Never draw your own stand-in; the source check compares what each `<svg>` draws.
+   - **Text from translations is real:** when the project uses internationalization (`$t('…')`, `t('…')`, `useTranslation`, `<FormattedMessage>` and the like), look up each key in the project's own translation files and use its value. Use English when the project has it (the variant for the market the change is for, such as `en_US` for a US-only feature); if the files have only one language, use that one. Fill placeholders such as `{state}` with sample values.
+   - Data can be made up and should look realistic: names, times, prices, and text that comes from data at runtime.
+   - CSS that isn't Tailwind (CSS modules, styled-components, SCSS, `<style>` blocks) goes into the version's `css`, translated to plain CSS.
+   - **Images:** for content that comes from data at runtime (avatars, pet photos, user pictures), use a sample image: `src="pv:avatar"` (or `pv:avatar:2` to `pv:avatar:5` for different ones), `pv:pet`, `pv:photo` or `pv:logo`. For images that are files in the repo (logos, illustrations), keep the path as the code has it (`~/assets/…`, `/images/…` from a public folder, or relative to the file): Dogumentor embeds the real file. Images from the internet don't load in previews.
+3. **State, when the piece is interactive:** `pv-if="open"` takes the element out of the page (use it for `v-if`, `{#if}` and `{open && …}`), `pv-show="open"` only hides it (use it for `v-show` and `hidden` styles), so spacing between siblings matches the app; `pv-on:click="open = !open"`, `pv-model="email"`, `pv-for="item in items"` (not nested), `pv-text="count + ' items'"` and `pv-class="open ? 'rotate-180' : ''"`. Expressions support names, `a.b`, literals, `!`, `+ - * /`, comparisons, `&& || ?:` and assignments. `cases` are named starting states (`state`, and `storage` for `localStorage`), such as "default", "loading" and "error". No other script runs.
+4. **Context:** `context` is a wrapper with `{target}` in it, made from the real classes of every ancestor that sets width, max-width, padding, gap, flex or grid around the target, up to and including the app layout (such as `layouts/default.vue`). Without it the target stretches to the preview width and its proportions are wrong. Leave it out only when no ancestor constrains it. Dogumentor checks the context too: its classes must be in the source, so list the files they come from (the parent page, the layout) in `sources`, and every element around the component in the changed file must be in it with its classes. When the target needs its parent to be valid (a list item, a table row, an option, a tab), the context must include that parent (`ul`/`ol`, `table`, `select`, `tablist`) with its real attributes.
+5. **Styles:** Dogumentor finds the Tailwind config from the file. For a file in a shared package without one, set `app` to the app folder whose styles apply (such as `apps/web`), and `globalCss` if its main stylesheet isn't found.
+6. **Save** with `preview_document` (or `dgm review preview`). The reply lists any place where the markup doesn't match the source; fix those and save again. First tell the user in one sentence that you're making the preview.
+
+```json
+{ "path": "app/pages/Home.vue",
+  "targets": [{ "name": "Book button", "reason": "variant changed from secondary to primary",
+    "old": { "markup": "<button pv-line=\"ui/BaseButton.vue:2\" class=\"rounded-full px-4 bg-buttons/secondary/fill/default\" type=\"button\">Book</button>" },
+    "new": { "markup": "<button pv-line=\"ui/BaseButton.vue:2\" class=\"rounded-full px-4 bg-buttons/primary/fill/default\" type=\"button\">Book</button>" },
+    "sources": ["ui/BaseButton.vue"],
+    "context": "<div class=\"max-w-md p-4\">{target}</div>" }] }
+```
+
+### Whiteboards
+
+The app has Excalidraw whiteboards that you and the user can both draw on. Use them when the user asks for a drawing, diagram, sketch or whiteboard, or sends you a board from the app (the message names it and what they want).
+
+- **Make one** with `new_board` (or `dgm board new`). Give a `path` in the docs folder ending in `.excalidraw`, placed like docs (`{repo}/{name}.excalidraw`, `TICKET-123-slug.excalidraw` with a ticket). Without a path it's an unsaved draft the user can save later.
+- **Mermaid or shapes:** use `mermaid` for flowcharts, sequence and class diagrams; it becomes editable shapes. For free layouts, use element skeletons: `{type: "rectangle", id: "api", x: 0, y: 0, width: 160, height: 80, label: {text: "API"}}`, and arrows `{type: "arrow", start: {id: "api"}, end: {id: "db"}, label: {text: "reads"}}` (arrows are routed between their ends). Give elements short, stable ids so you can change them later.
+- **Look before you change:** `read_board` (or `dgm board show`) lists the elements with their ids, text, position and arrow ends, and returns a PNG. Change with `update_board` (or `dgm board edit`) and the `hash` from your last read or change: `add` (skeletons or Mermaid), `update` (by `ids`, with `set`), `delete` (by `ids`) or `replace_all`. If the user has the board open, your change merges with theirs. If the board changed since your read, the change still goes through unless the user changed the elements it touches; the result names what changed, so look at it before your next change.
+- **Check the PNG** every tool returns, and fix overlaps, cut-off text or arrows in the wrong place.
+- **Show it:** when the board is ready for the user to look at, `open_in_app` opens it in the app.
+- `update_board` only changes boards made through Dogumentor; for any other board, ask the user first.
+- **Export** with `export_board`: a PNG, SVG or `.excalidraw` file outside the docs folder, or `doc` to add an image of the board to a doc created through Dogumentor. That image is kept up to date when the board changes.
+
+### Agent PR reviews
+
+The user can have an agent review a branch or a pull request from the app's code review, with **Agent review**. Requests come as a message ("Dogumentor asks you to review …") with a review id (`ar-…`) and a context folder. **Only review when such a request arrives**, because Dogumentor refuses progress and verdicts without one.
+
+Follow [code-review.md](code-review.md), the review guide. The request also points to a copy of it in its context folder, which may be the user's own edited version: follow that copy when they differ. Call `start_review` first: it returns the instructions for the review, the user's own ones for the repo included, in the order to follow them. The guide says what to read first, what to look for, how to report each step with `review_progress`, and how to build the verdict for `submit_verdict`. Don't change files, and don't post anything on GitHub.

@@ -21,6 +21,7 @@ import (
 	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
+	prreview "github.com/jakobluthman95/dogumentor/internal/pr-review"
 	"github.com/jakobluthman95/dogumentor/internal/review"
 )
 
@@ -38,6 +39,7 @@ type ReviewService struct {
 	blocking map[string]bool
 	agents   map[string]*liveAgent
 	srv      *http.Server
+	boards   *BoardService
 }
 
 type liveAgent struct {
@@ -90,6 +92,13 @@ func (s *ReviewService) ServiceStartup(ctx context.Context, _ application.Servic
 	mux.HandleFunc("POST /reviews", s.handleRequest)
 	mux.HandleFunc("GET /reviews/{id}/wait", s.handleWait)
 	mux.HandleFunc("POST /agents", s.handleAgent)
+	mux.HandleFunc("POST /open", s.handleOpen)
+	if s.boards != nil {
+		mux.HandleFunc("POST /boards", s.boards.handleBoard)
+	}
+	if debugRoutes != nil {
+		debugRoutes(mux)
+	}
 	s.srv = &http.Server{Handler: mux}
 	go func() {
 		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -621,6 +630,9 @@ func (s *ReviewService) Submit(id string, decision review.Decision, mode, target
 	if err := review.Save(s.dir, r); err != nil {
 		return nil, err
 	}
+	if sid, ok := strings.CutPrefix(r.Target, review.TargetSession); ok && r.Origin == review.FromApp && r.Sent.IsZero() {
+		res.Note = deliverToSession(s.dir, sid, r)
+	}
 	if r.Kind == review.Plan && decision == review.Approved && r.Cwd != "" {
 		if note := snapshotForPlan(r.Cwd); note != "" {
 			res.Note = note
@@ -628,6 +640,25 @@ func (s *ReviewService) Submit(id string, decision review.Decision, mode, target
 	}
 	s.signal(id)
 	return res, nil
+}
+
+// deliverToSession posts the review into the running session, which then
+// starts working on it. Without a live socket it waits for the next message.
+func deliverToSession(dir, sessionID string, r *review.Review) string {
+	in, ok := review.InboxFor(sessionID)
+	if !ok {
+		return "Queued: it arrives with your next message in that session."
+	}
+	r.Sent = time.Now()
+	if err := review.Save(dir, r); err != nil {
+		return "Queued: " + err.Error()
+	}
+	if err := review.InboxDeliver(in, review.InboxText([]*review.Review{r})); err != nil {
+		r.Sent = time.Time{}
+		_ = review.Save(dir, r)
+		return "Queued: the session couldn't take it right now (" + err.Error() + "), so it arrives with your next message there."
+	}
+	return "Delivered: the session starts on it right away (if it asks you to allow the message, allow it there)."
 }
 
 // snapshotForPlan saves a plain folder's files when its plan is approved,
@@ -680,7 +711,9 @@ func (s *ReviewService) Targets() []Target {
 	s.mu.Unlock()
 	for _, ss := range review.RecentSessions(s.dir, 72*time.Hour) {
 		delivery := "with your next message in that session"
-		if a, ok := agents.Find(ss.Agent); ok && a.Delivery == agents.DeliverSession {
+		if _, live := review.InboxFor(ss.ID); live {
+			delivery = "right away"
+		} else if a, ok := agents.Find(ss.Agent); ok && a.Delivery == agents.DeliverSession {
 			delivery = "when a new " + a.Label + " session starts"
 		}
 		label := ss.Client
@@ -692,6 +725,34 @@ func (s *ReviewService) Targets() []Target {
 			Label:    joinLabel(orDefault(label, "Agent session"), filepath.Base(ss.Cwd), "active "+ago(ss.LastSeen)),
 			Delivery: delivery,
 		})
+	}
+	return out
+}
+
+// LikelyAuthors lists the targets that work in root's repo, so they may
+// have written the changes there.
+func (s *ReviewService) LikelyAuthors(root string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	wrote := func(folder string) bool {
+		w, ok := seen[folder]
+		if !ok {
+			w = prreview.MayHaveWritten(root, folder)
+			seen[folder] = w
+		}
+		return w
+	}
+	name := prreview.RepoFolder(root)
+	imported := prreview.ImportedAt(root) != nil
+	for _, o := range review.OrcaAgentsCached() {
+		if filepath.IsAbs(o.Workspace) && wrote(o.Workspace) || !imported && name != "" && filepath.Base(o.Repo) == name {
+			out = append(out, review.TargetOrca+o.Handle)
+		}
+	}
+	for _, ss := range review.RecentSessions(s.dir, 72*time.Hour) {
+		if wrote(ss.Cwd) {
+			out = append(out, review.TargetSession+ss.ID)
+		}
 	}
 	return out
 }

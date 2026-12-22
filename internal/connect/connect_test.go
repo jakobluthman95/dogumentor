@@ -156,7 +156,7 @@ func TestExistingClaudeHooksCount(t *testing.T) {
 	o := opts(t)
 	path := filepath.Join(o.Home, ".claude", "settings.json")
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	cur := `{"hooks":{"PermissionRequest":[{"matcher":"ExitPlanMode","hooks":[{"type":"command","command":"dgm review hook plan 2>/dev/null || true","timeout":86400}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"dgm review hook prompt 2>/dev/null || true","timeout":10}]}]}}`
+	cur := `{"hooks":{"PermissionRequest":[{"matcher":"ExitPlanMode","hooks":[{"type":"command","command":"dgm review hook plan 2>/dev/null || true","timeout":86400}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"dgm review hook prompt 2>/dev/null || true","timeout":10}]}],"SessionStart":[{"matcher":"startup|resume","hooks":[{"type":"command","command":"dgm review hook session 2>/dev/null || true","timeout":10}]}]}}`
 	_ = os.WriteFile(path, []byte(cur), 0o644)
 	p, err := PlanConnect("claude-code", o)
 	if err != nil {

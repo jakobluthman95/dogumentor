@@ -60,6 +60,9 @@ type Props = {
   onAddSuggested: (path: string) => void;
   section: Section;
   onSection: (s: Section) => void;
+  boards?: React.ReactNode;
+  reviewRequests?: React.ReactNode;
+  requestCount?: number;
 };
 
 export function FileTree({
@@ -82,6 +85,9 @@ export function FileTree({
   onAddSuggested,
   section,
   onSection,
+  boards,
+  reviewRequests,
+  requestCount = 0,
 }: Props) {
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => {
@@ -111,7 +117,7 @@ export function FileTree({
         <ActivityRail
           section={section}
           onSection={onSection}
-          badges={{ reviews: waitingReviews, code: waitingCode }}
+          badges={{ reviews: waitingReviews, code: waitingCode + requestCount }}
           page={page}
           setupProblems={setupProblems}
           onOpenPage={onOpenPage}
@@ -132,6 +138,7 @@ export function FileTree({
         )}
       </SidebarHeader>
       <SidebarContent>
+        {section === "boards" && boards}
         {section === "reviews" && groups.length === 0 && (
           <p className="text-muted-foreground px-4 py-2 text-xs">
             Nothing to review. Plans and docs your agents send show up here, and so do reviews you start.
@@ -158,6 +165,7 @@ export function FileTree({
             </SidebarGroup>
           </Collapsible>
         )}
+        {section === "code" && reviewRequests}
         {section === "code" && (
         <SidebarGroup>
           <SidebarGroupLabel>Projects</SidebarGroupLabel>

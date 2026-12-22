@@ -24,6 +24,8 @@ const (
 	Plan Kind = "plan"
 	Doc  Kind = "doc"
 	Code Kind = "code"
+	// Board: a whiteboard the user sent to an agent from the app.
+	Board Kind = "board"
 )
 
 type Decision string
@@ -318,6 +320,12 @@ func Feedback(r *Review) string {
 	var b strings.Builder
 	subject := "the plan"
 	switch r.Kind {
+	case Board:
+		fmt.Fprintf(&b, "The user sent you the whiteboard %s from Dogumentor. Look at it with read_board (or dgm board show %s) before you answer.\n", r.Rel, r.Rel)
+		if note := strings.TrimSpace(r.Note); note != "" {
+			b.WriteString("\n## What they ask\n\n" + note + "\n")
+		}
+		return b.String()
 	case Doc:
 		subject = "the doc " + r.Rel + " (in the Dogumentor docs folder)"
 	case Code:

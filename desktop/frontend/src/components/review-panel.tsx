@@ -13,6 +13,16 @@ import { Decision, Kind, Origin, type Attachment, type Comment, type Review, typ
 import { CommentEditor, ImageThumb } from "@/components/comment-editor";
 import { cn } from "@/lib/utils";
 import { LearnMore } from "@/components/learn-more";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 const anyAgent = "__any__";
 
@@ -34,6 +44,7 @@ type Props = {
   onDiscard: () => void;
   onCopy: () => void;
   onClose: () => void;
+  closeLabel?: string;
 };
 
 export function ReviewPanel(props: Props) {
@@ -53,6 +64,14 @@ export function ReviewPanel(props: Props) {
     );
   }
 
+  const [confirmAll, setConfirmAll] = useState(false);
+
+  function removeAll() {
+    props.onChange([], note);
+    props.onSelect(null);
+    setConfirmAll(false);
+  }
+
   function remove(id: string) {
     props.onChange(
       comments.filter((c) => c.id !== id),
@@ -68,7 +87,7 @@ export function ReviewPanel(props: Props) {
         {isPlan ? "Plan review" : "Review"}
         <StatusBadge review={review} />
         {!isPlan && (
-          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={props.onClose} aria-label="Leave review mode">
+          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={props.onClose} aria-label={props.closeLabel ?? "Leave review mode"} title={props.closeLabel ?? "Leave review mode"}>
             <X />
           </Button>
         )}
@@ -97,6 +116,16 @@ export function ReviewPanel(props: Props) {
             </EmptyHeader>
           </Empty>
         ) : (
+          <>
+          <div className="flex items-center gap-2 px-3 pt-3 text-sm">
+            <span className="font-medium">Comments ({comments.length})</span>
+            {open && (
+              <Button variant="ghost" size="sm" className="text-muted-foreground ml-auto h-7 text-xs" onClick={() => setConfirmAll(true)}>
+                <Trash2 />
+                Remove all
+              </Button>
+            )}
+          </div>
           <ol className="grid min-w-0 grid-cols-1 gap-2 p-3">
             {comments.map((c, i) => (
               <CommentCard
@@ -113,7 +142,24 @@ export function ReviewPanel(props: Props) {
               />
             ))}
           </ol>
+          </>
         )}
+        <AlertDialog open={confirmAll} onOpenChange={setConfirmAll}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Remove all {comments.length} comments?</AlertDialogTitle>
+              <AlertDialogDescription>
+                They're removed from this review. The overall note stays. This can't be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={removeAll}>
+                Remove all
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {previous && previous.comments.length > 0 && (
           <PreviousComments previous={previous} onFocusQuote={props.onFocusQuote} />
         )}

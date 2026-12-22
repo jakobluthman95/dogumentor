@@ -44,7 +44,7 @@ Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity, VS Code, Devin, 
 
 ## Desktop app
 
-A macOS app for the same docs, with separate places for your docs, your reviews and code review: a file tree with sync status, a rendered preview with zoomable images, Notion and share buttons, history, and review mode for sending comments (and images) to your agent. Its **Setup** page checks your setup and connects agents, and **Help** has all the guides. More in [The desktop app](docs/guide/app.md).
+A macOS app for the same docs, with separate places for your docs, your reviews and code review: a file tree with sync status, a rendered preview with zoomable images, Notion and share buttons, history, and review mode for sending comments (and images) to your agent. Code review shows changed UI components old and new side by side (described by your agent, styled with your project's own CSS) and checks them for accessibility, in the code and in the rendered preview. **Whiteboards** (Excalidraw) are drawn by you and your agent alike, from scratch or from Mermaid, saved next to your docs and exported as PNG, SVG or into a doc. The app updates itself when a new release is out. Its **Setup** page checks your setup and connects agents, and **Help** has all the guides. More in [The desktop app](docs/guide/app.md).
 
 ## Guides
 

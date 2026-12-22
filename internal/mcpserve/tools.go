@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/jakobluthman95/dogumentor/internal/board"
+	"github.com/jakobluthman95/dogumentor/internal/codereview"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/preview"
 	"github.com/jakobluthman95/dogumentor/internal/review"
 	"github.com/jakobluthman95/dogumentor/internal/search"
 )
@@ -30,7 +34,18 @@ type ReviewPlanIn struct {
 
 type ReviewCodeIn struct {
 	Repo string `json:"repo,omitempty" jsonschema:"a folder inside the git repo to review; defaults to the folder the agent runs in"`
-	Base string `json:"base,omitempty" jsonschema:"the branch to compare with, such as main or auth/staging; detected when empty (the open PR's base, a remembered base or a rule)"`
+	Base string `json:"base,omitempty" jsonschema:"the branch to compare with, such as main or mobile/develop; detected when empty (the open PR's base, a remembered base or a rule)"`
+}
+
+type PreviewIn struct {
+	Repo     string           `json:"repo,omitempty" jsonschema:"a folder inside the repo the file belongs to; defaults to the folder the agent runs in"`
+	Document preview.Document `json:"document" jsonschema:"the preview document: path, then targets (name, reason, old/new markup with pv-line, cases, context, sources), or skipped with a reason"`
+}
+
+type PreviewOut struct {
+	Saved bool     `json:"saved"`
+	Flags []string `json:"flags,omitempty"`
+	Note  string   `json:"note,omitempty"`
 }
 
 type StartedOut struct {
@@ -59,7 +74,7 @@ type PendingOut struct {
 
 type FindIn struct {
 	Query  string `json:"query,omitempty" jsonschema:"2-4 key terms"`
-	Ticket string `json:"ticket,omitempty" jsonschema:"ticket key such as TAP-1234"`
+	Ticket string `json:"ticket,omitempty" jsonschema:"ticket key such as ABC-1234"`
 	Repo   string `json:"repo,omitempty"`
 	App    string `json:"app,omitempty" jsonschema:"app or package within the repo"`
 	Status string `json:"status,omitempty"`
@@ -69,6 +84,7 @@ type FindIn struct {
 
 type FindOut struct {
 	Results []search.Result `json:"results"`
+	Boards  []board.Match   `json:"boards" jsonschema:"whiteboards that match, by title, path and the text on them"`
 	Note    string          `json:"note,omitempty"`
 }
 
@@ -111,20 +127,80 @@ func (s *Server) register(srv *mcp.Server) {
 			"for the decision and the comments, each with file, lines and the code it refers to.",
 	}, learn(s, s.reviewCode))
 	mcp.AddTool(srv, &mcp.Tool{
+		Name: "preview_document",
+		Description: "Save a component preview the user asked for with Generate preview in the Dogumentor app (Dogumentor " +
+			"sends you a request message); only files with an open request are accepted, so never call it on your own. " +
+			"Dogumentor renders it side by side (old and new) in code review with the project's own CSS. Preview the component that changed, whole: the component or " +
+			"self-contained block (card, form row, dialog) that contains each change, with the change in place, not the " +
+			"page around it. Markup is plain HTML with the final classes worked out; keep " +
+			"every element, role, ARIA and alt attribute exactly as the source has it, and mark each element with " +
+			"pv-line. Elements a package draws in its own built code get pv-lib instead, with an entry in the target's libs citing where the installed package in node_modules creates them, so Dogumentor can check them against that code. Text from translation keys must be the value in the project's translation files (English when there is English, else the only language); other data may be made up. Classes and CSS must come from the code. Returns the places " +
+			"where the markup doesn't match the source.",
+	}, learn(s, s.previewDocument))
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "pending_reviews",
 		Description: "Get the reviews the user sent from the Dogumentor desktop app to you (or to any agent), and mark them delivered.",
 	}, learn(s, s.pendingReviews))
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "find_docs",
 		Description: "Search the user's docs folder, the same as dgm find: ranked results with why they matched, " +
-			"and each doc's summary, status, PR and caveats. Read-only.",
+			"and each doc's summary, status, PR and caveats. Whiteboards that match, by title, path and the text on " +
+			"them, come under boards (left out when filtering by status or path). Read-only.",
 	}, learn(s, s.findDocs))
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "read_doc",
 		Description: "Read one doc from the docs folder. Read-only; paths outside the docs folder are refused. " +
 			"Returns a hash to pass to update_doc, and whether update_doc accepts the doc.",
 	}, learn(s, s.readDoc))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "open_in_app",
+		Description: "Show a doc or a whiteboard in the Dogumentor desktop app and bring its window to the front, " +
+			"starting the app if it isn't running. Use it when you've written or changed something the user should " +
+			"look at, or when they ask to see it. Changes nothing.",
+	}, learn(s, s.openInApp))
 	s.registerDocTools(srv)
+	s.registerBoardTools(srv)
+	s.registerPRTools(srv)
+}
+
+type OpenIn struct {
+	Path string `json:"path" jsonschema:"a doc or a board (.excalidraw) relative to the docs folder, or a board's draft:<id>"`
+}
+
+type OpenOut struct {
+	Kind string `json:"kind" jsonschema:"doc or board"`
+	Ref  string `json:"ref"`
+}
+
+func (s *Server) openInApp(_ context.Context, _ *mcp.CallToolRequest, in OpenIn) (*mcp.CallToolResult, OpenOut, error) {
+	ref := strings.TrimSpace(in.Path)
+	if board.IsDraft(ref) || board.IsBoard(ref) {
+		if !board.IsDraft(ref) {
+			rel, err := board.CleanRel(ref)
+			if err != nil {
+				return nil, OpenOut{}, err
+			}
+			ref = filepath.ToSlash(rel)
+		}
+		if !board.Exists(s.dir, ref) {
+			return nil, OpenOut{}, fmt.Errorf("no board at %s", ref)
+		}
+		if err := review.OpenInApp(s.dir, review.OpenBoard, ref); err != nil {
+			return nil, OpenOut{}, err
+		}
+		return nil, OpenOut{Kind: review.OpenBoard, Ref: ref}, nil
+	}
+	_, rel, err := s.docPath(ref)
+	if err != nil {
+		return nil, OpenOut{}, err
+	}
+	if !strings.EqualFold(filepath.Ext(rel), ".md") || strings.HasPrefix(rel, ".") || strings.Contains(rel, "/.") {
+		return nil, OpenOut{}, fmt.Errorf("%s isn't a doc the app shows: give a Markdown doc or a board", rel)
+	}
+	if err := review.OpenInApp(s.dir, review.OpenDoc, rel); err != nil {
+		return nil, OpenOut{}, err
+	}
+	return nil, OpenOut{Kind: review.OpenDoc, Ref: rel}, nil
 }
 
 // learn records which client calls, for newer clients that send it with
@@ -202,6 +278,48 @@ func (s *Server) reviewCode(ctx context.Context, _ *mcp.CallToolRequest, in Revi
 	return res, out, err
 }
 
+func (s *Server) previewDocument(_ context.Context, _ *mcp.CallToolRequest, in PreviewIn) (*mcp.CallToolResult, PreviewOut, error) {
+	repo := in.Repo
+	if repo == "" {
+		repo = s.cwd
+	}
+	flags, err := s.savePreview(repo, &in.Document)
+	if err != nil {
+		return nil, PreviewOut{}, err
+	}
+	out := PreviewOut{Saved: true, Note: joinNotes("Saved. The user can open it with View preview in code review.", s.note())}
+	for _, f := range flags {
+		out.Flags = append(out.Flags, fmt.Sprintf("%s (%s, line %d): %s", f.Target, f.Version, f.Line, f.Message))
+	}
+	if len(out.Flags) > 0 {
+		out.Note = joinNotes("The new version's markup or the page context doesn't match the source in the places listed under flags; fix them and call preview_document again.", out.Note)
+	}
+	return nil, out, nil
+}
+
+// savePreview stores a document for the repo that holds dir, and checks
+// the new version's markup against the file as it is now.
+func (s *Server) savePreview(dir string, d *preview.Document) ([]preview.Flag, error) {
+	root, err := codereview.Root(dir)
+	if err != nil {
+		if root, err = codereview.FolderRoot(dir); err != nil {
+			return nil, err
+		}
+	}
+	d.Agent = s.info().Client
+	if err := preview.Save(root, d, time.Now()); err != nil {
+		return nil, err
+	}
+	cur, _ := os.ReadFile(filepath.Join(root, d.Path))
+	var flags []preview.Flag
+	for _, f := range preview.Check(root, d, "", string(cur)) {
+		if f.Version == "new" || f.Version == "context" {
+			flags = append(flags, f)
+		}
+	}
+	return flags, nil
+}
+
 func (s *Server) start(ctx context.Context, r *review.Review) (*mcp.CallToolResult, StartedOut, error) {
 	if err := s.ensureConnected(ctx); err != nil {
 		return nil, StartedOut{}, err
@@ -274,7 +392,11 @@ func (s *Server) findDocs(_ context.Context, _ *mcp.CallToolRequest, in FindIn) 
 		Status: in.Status,
 		Path:   in.Path,
 	}, limit)
-	return nil, FindOut{Results: res, Note: s.note()}, nil
+	boards := []board.Match{}
+	if in.Status == "" && in.Path == "" {
+		boards = board.Find(s.dir, board.Query{Terms: strings.Fields(in.Query), Ticket: in.Ticket, Repo: in.Repo, App: in.App}, limit)
+	}
+	return nil, FindOut{Results: res, Boards: boards, Note: s.note()}, nil
 }
 
 func (s *Server) readDoc(_ context.Context, _ *mcp.CallToolRequest, in ReadIn) (*mcp.CallToolResult, ReadOut, error) {

@@ -1,10 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { DiffEditor, loader } from "@monaco-editor/react";
-import * as monaco from "monaco-editor/editor/editor.api";
-import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MultiFileDiff, type DiffLineAnnotation, type FileDiffOptions, type SelectedLineRange } from "@pierre/diffs/react";
 import { useTheme } from "next-themes";
-import { editorTheme } from "@/lib/monaco-theme";
 import { ExternalLink, Trash2 } from "lucide-react";
 import { Browser } from "@wailsio/runtime";
 import { Button } from "@/components/ui/button";
@@ -12,15 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { CommentEditor, ImageThumb } from "@/components/comment-editor";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Attachment, Comment, Thread } from "@/lib/api";
+import { diffThemes, diffThemeType } from "@/lib/diff-theme";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import "@/lib/code-lang";
-
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
-loader.config({ monaco });
 
 type Side = "old" | "new";
-type Editor = monaco.editor.ICodeEditor;
 
 export type NewCodeComment = {
   side: Side;
@@ -36,14 +28,13 @@ type Item =
   | { key: string; kind: "thread"; side: Side; line: number; thread: Thread }
   | { key: string; kind: "draft"; side: Side; line: number; startLine: number };
 
+type Meta = { item: Item };
+
 type Props = {
-  language: string;
+  path: string;
   original: string;
   modified: string;
-  sideBySide: boolean;
-  autoInline: boolean;
-  /** Grow to fit the content and let the page scroll, instead of filling the parent. */
-  autoHeight?: boolean;
+  sideBySide?: boolean;
   comments: Comment[];
   threads: Thread[];
   includedThreads: Set<string>;
@@ -58,23 +49,29 @@ type Props = {
   onHeight?: (h: number) => void;
 };
 
-const maxDiffHeight = 900;
+const sideOf = (s: string | undefined): Side => (s === "deletions" ? "old" : "new");
+const libSide = (s: Side) => (s === "old" ? "deletions" : "additions");
+
+export function commentAnchorId(id: string) {
+  return "dgm-comment-" + id;
+}
 
 export function CodeDiff(props: Props) {
   const { resolvedTheme } = useTheme();
-  const [editors, setEditors] = useState<{ old: Editor; new: Editor } | null>(null);
   const [draft, setDraft] = useState<{ side: Side; startLine: number; endLine: number } | null>(null);
-  const roots = useRef(new Map<string, Root>());
-  const diffRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
-  const [diffVersion, setDiffVersion] = useState(0);
-  const [height, setHeight] = useState(200);
-  const capped = height >= maxDiffHeight;
   const wrapRef = useRef<HTMLDivElement>(null);
-  const zoneIds = useRef<{ editor: Editor; id: string; key: string; dom: HTMLElement; line: number }[]>([]);
-  const heights = useRef(new Map<string, number>());
-  const hover = useRef(new Map<Editor, string[]>());
   const propsRef = useRef(props);
   propsRef.current = props;
+
+  useEffect(() => setDraft(null), [props.original, props.modified]);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => propsRef.current.onHeight?.(Math.ceil(el.getBoundingClientRect().height)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const items: Item[] = [];
   for (const c of props.comments) {
@@ -88,178 +85,87 @@ export function CodeDiff(props: Props) {
     }
   }
   if (draft) items.push({ key: "draft", kind: "draft", side: draft.side, line: draft.endLine, startLine: draft.startLine });
-  const itemsKey = items.map((i) => `${i.key}@${i.side}:${i.line}`).join("|");
-
-  useEffect(() => setDraft(null), [props.original, props.modified]);
-
-  const onMount = useCallback((diff: monaco.editor.IStandaloneDiffEditor) => {
-    diffRef.current = diff;
-    diff.onDidUpdateDiff(() => setDiffVersion((v) => v + 1));
-    const old = diff.getOriginalEditor();
-    const now = diff.getModifiedEditor();
-    for (const [ed, side] of [[old, "old"], [now, "new"]] as const) {
-      ed.updateOptions({ glyphMargin: true, lineDecorationsWidth: 6 });
-      ed.onMouseMove((e) => {
-        const line = e.target.position?.lineNumber;
-        const prev = hover.current.get(ed) ?? [];
-        const next =
-          propsRef.current.editable && line
-            ? [{ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: "dgm-comment-glyph" } }]
-            : [];
-        hover.current.set(ed, ed.deltaDecorations(prev, next));
-      });
-      ed.onMouseLeave(() => hover.current.set(ed, ed.deltaDecorations(hover.current.get(ed) ?? [], [])));
-      ed.onMouseDown((e) => {
-        if (!propsRef.current.editable || e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return;
-        const line = e.target.position?.lineNumber;
-        if (!line) return;
-        const sel = ed.getSelection();
-        let startLine = line;
-        let endLine = line;
-        if (sel && !sel.isEmpty() && line >= sel.startLineNumber && line <= sel.endLineNumber) {
-          startLine = sel.startLineNumber;
-          endLine = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber;
-        }
-        setDraft({ side, startLine, endLine });
-      });
-    }
-    const fit = () => {
-      const h = Math.min(maxDiffHeight, Math.max(old.getContentHeight(), now.getContentHeight()) + 14);
-      setHeight(h);
-      propsRef.current.onHeight?.(h);
-    };
-    old.onDidContentSizeChange(fit);
-    now.onDidContentSizeChange(fit);
-    fit();
-    setEditors({ old, new: now });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!editors) return;
-    for (const z of zoneIds.current) z.editor.changeViewZones((acc) => acc.removeZone(z.id));
-    zoneIds.current = [];
-    const old = [...roots.current.values()];
-    roots.current.clear();
-    setTimeout(() => old.forEach((r) => r.unmount()));
-    for (const item of items) {
-      const inlineOld = item.side === "old" && !props.sideBySide;
-      const ed = item.side === "old" && !inlineOld ? editors.old : editors.new;
-      const afterLine = inlineOld ? oldLineInNew(item.line) : item.line;
-      const dom = document.createElement("div");
-      dom.className = "dgm-zone";
-      // Each zone is its own React root: the editor stops mouse and keyboard
-      // events from bubbling up, so the app's root would never see them.
-      roots.current.set(item.key, createRoot(dom));
-      for (const type of ["mousedown", "pointerdown", "click", "keydown", "keyup", "keypress"]) {
-        dom.addEventListener(type, (e) => e.stopPropagation());
-      }
-      ed.changeViewZones((acc) => {
-        const id = acc.addZone({
-          afterLineNumber: afterLine,
-          heightInPx: heights.current.get(item.key) ?? 96,
-          domNode: dom,
-          suppressMouseDown: true,
-        });
-        zoneIds.current.push({ editor: ed, id, key: item.key, dom, line: afterLine });
-      });
-    }
+  const itemsKey = JSON.stringify(
+    items.map((i) => [
+      i.key,
+      i.side,
+      i.line,
+      i.kind === "comment" ? [i.comment.body, i.comment.attachments?.length ?? 0, i.comment.id === props.activeId] : null,
+      i.kind === "thread" ? [i.thread.resolved, i.thread.outdated, i.thread.comments?.length ?? 0] : null,
+    ]),
+  );
+  const annotations = useMemo<DiffLineAnnotation<Meta>[]>(
+    () => items.map((i) => ({ side: libSide(i.side), lineNumber: i.line, metadata: { item: i } })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editors, itemsKey, diffVersion, props.sideBySide]);
-
-  useEffect(
-    () => () => {
-      const all = [...roots.current.values()];
-      roots.current.clear();
-      setTimeout(() => all.forEach((r) => r.unmount()));
-    },
-    [],
+    [itemsKey, props.editable, props.reviewId],
   );
 
-  useLayoutEffect(() => {
-    for (const [key, root] of roots.current) {
-      const item = items.find((i) => i.key === key);
-      if (item) root.render(renderItem(item));
-    }
-  });
+  const active = props.comments.find((c) => c.id === props.activeId && c.startLine);
+  const range = draft
+    ? [draft.startLine, draft.endLine, draft.side]
+    : active
+      ? [active.startLine!, active.endLine || active.startLine!, active.side === "old" ? "old" : "new"]
+      : null;
+  const rangeKey = range ? range.join(":") : "";
+  const selected = useMemo<SelectedLineRange | null>(
+    () => (range ? { start: range[0] as number, end: range[1] as number, side: libSide(range[2] as Side) } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rangeKey],
+  );
+  const oldFile = useMemo(() => ({ name: props.path, contents: props.original }), [props.path, props.original]);
+  const newFile = useMemo(() => ({ name: props.path, contents: props.modified }), [props.path, props.modified]);
 
   useEffect(() => {
-    if (!editors) return;
-    const decorate = (ed: Editor, side: Side) =>
-      ed.createDecorationsCollection(
-        props.comments
-          .filter((c) => (c.side === "old" ? "old" : "new") === side && c.startLine)
-          .map((c) => ({
-            range: new monaco.Range(c.startLine!, 1, c.endLine || c.startLine!, 1),
-            options: { isWholeLine: true, className: c.id === props.activeId ? "dgm-commented-active" : "dgm-commented" },
-          })),
-      );
-    const a = decorate(editors.old, "old");
-    const b = decorate(editors.new, "new");
-    return () => {
-      a.clear();
-      b.clear();
-    };
-  }, [editors, props.comments, props.activeId]);
+    if (!props.activeId) return;
+    const t = setTimeout(() => document.getElementById(commentAnchorId(props.activeId!))?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
+    return () => clearTimeout(t);
+  }, [props.activeId]);
 
-  useEffect(() => {
-    if (!editors || !props.activeId) return;
-    const c = props.comments.find((x) => x.id === props.activeId);
-    if (!c?.startLine) return;
-    const ed = c.side === "old" ? editors.old : editors.new;
-    const scroller = wrapRef.current?.closest("[data-code-scroll]") as HTMLElement | null;
-    if (props.autoHeight && scroller && wrapRef.current) {
-      const offset = wrapRef.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      scroller.scrollTo({ top: scroller.scrollTop + offset + ed.getTopForLineNumber(c.startLine) - scroller.clientHeight / 3, behavior: "smooth" });
-    } else {
-      ed.revealLineInCenter(c.startLine);
-    }
-  }, [editors, props.activeId, props.comments]);
+  const options = useMemo<FileDiffOptions<Meta, undefined>>(
+    () => ({
+      theme: diffThemes,
+      themeType: diffThemeType(resolvedTheme),
+      diffStyle: props.sideBySide ? "split" : "unified",
+      disableFileHeader: true,
+      overflow: "scroll",
+      hunkSeparators: "line-info",
+      expansionLineCount: 20,
+      lineDiffType: "word-alt",
+      enableGutterUtility: props.editable,
+      onGutterUtilityClick: (r: SelectedLineRange) => {
+        const side = sideOf(r.side);
+        const a = r.start;
+        const b = r.endSide && r.endSide !== r.side ? r.start : r.end;
+        setDraft({ side, startLine: Math.min(a, b), endLine: Math.max(a, b) });
+      },
+    }),
+    [resolvedTheme, props.sideBySide, props.editable],
+  );
 
-  function setZoneHeight(key: string, h: number) {
-    if (heights.current.get(key) === h) return;
-    heights.current.set(key, h);
-    const z = zoneIds.current.find((x) => x.key === key);
-    if (!z) return;
-    z.editor.changeViewZones((acc) => {
-      acc.removeZone(z.id);
-      z.id = acc.addZone({ afterLineNumber: z.line, heightInPx: h, domNode: z.dom, suppressMouseDown: true });
-    });
+  function codeFor(side: Side, start: number, end: number) {
+    const text = side === "old" ? props.original : props.modified;
+    return text.split("\n").slice(start - 1, end).join("\n");
   }
 
-  /** Where a line of the old file sits in the new one, for showing old-side comments in one column. */
-  function oldLineInNew(line: number): number {
-    const changes = diffRef.current?.getLineChanges() ?? [];
-    let delta = 0;
-    for (const c of changes) {
-      const origEnd = c.originalEndLineNumber || c.originalStartLineNumber;
-      if (c.originalEndLineNumber > 0 && line >= c.originalStartLineNumber && line <= origEnd) {
-        return Math.max(c.modifiedEndLineNumber > 0 ? c.modifiedEndLineNumber : c.modifiedStartLineNumber, 1);
-      }
-      if (origEnd < line) {
-        const origLen = c.originalEndLineNumber > 0 ? c.originalEndLineNumber - c.originalStartLineNumber + 1 : 0;
-        const modLen = c.modifiedEndLineNumber > 0 ? c.modifiedEndLineNumber - c.modifiedStartLineNumber + 1 : 0;
-        delta += modLen - origLen;
-      }
-    }
-    return Math.max(line + delta, 1);
-  }
+  const renderRef = useRef<(item: Item) => React.ReactNode>(() => null);
+  renderRef.current = renderItem;
+  const renderAnnotation = useCallback((a: DiffLineAnnotation<Meta>) => renderRef.current(a.metadata.item), []);
 
   function renderItem(item: Item) {
-    const key = item.key;
     return (
-      <Measure key={key} onHeight={(h) => setZoneHeight(key, h)}>
+      <div className="px-3 py-1.5 font-sans" id={item.kind === "comment" ? commentAnchorId(item.comment.id) : undefined}>
         {item.kind === "comment" && (
           <CommentZone
             comment={item.comment}
             reviewId={props.reviewId}
             active={item.comment.id === props.activeId}
             editable={props.editable}
-            onSelect={() => props.onSelect(item.comment.id)}
-            onRemove={() => props.onRemove(item.comment.id)}
+            onSelect={() => propsRef.current.onSelect(item.comment.id)}
+            onRemove={() => propsRef.current.onRemove(item.comment.id)}
           />
         )}
         {item.kind === "thread" && (
-          <ThreadZone thread={item.thread} editable={props.editable} onInclude={() => props.onToggleThread(item.thread, true)} />
+          <ThreadZone thread={item.thread} editable={props.editable} onInclude={() => propsRef.current.onToggleThread(item.thread, true)} />
         )}
         {item.kind === "draft" && draft && (
           <DraftZone
@@ -268,7 +174,7 @@ export function CodeDiff(props: Props) {
             resolveReview={props.resolveReview}
             onCancel={() => setDraft(null)}
             onSave={(body, attachments) => {
-              props.onAdd({
+              propsRef.current.onAdd({
                 side: draft.side,
                 startLine: draft.startLine,
                 endLine: draft.endLine,
@@ -280,73 +186,20 @@ export function CodeDiff(props: Props) {
             }}
           />
         )}
-      </Measure>
+      </div>
     );
   }
 
-  function codeFor(side: Side, start: number, end: number) {
-    const text = side === "old" ? props.original : props.modified;
-    return text.split("\n").slice(start - 1, end).join("\n");
-  }
-
   return (
-    <div
-      ref={wrapRef}
-      className={props.autoHeight ? "relative" : "relative min-h-0 flex-1"}
-      style={props.autoHeight ? { height } : undefined}
-    >
-      <DiffEditor
-        original={props.original}
-        modified={props.modified}
-        language={props.language}
-        theme={editorTheme(resolvedTheme)}
-        onMount={onMount}
-        options={{
-          readOnly: true,
-          originalEditable: false,
-          renderSideBySide: props.sideBySide,
-          useInlineViewWhenSpaceIsLimited: props.autoInline,
-          renderSideBySideInlineBreakpoint: 900,
-          minimap: { enabled: false },
-          scrollBeyondLastLine: false,
-          renderOverviewRuler: false,
-          fontSize: 12.5,
-          lineNumbersMinChars: 4,
-          automaticLayout: true,
-          hideUnchangedRegions: { enabled: true, contextLineCount: 4, minimumLineCount: 6 },
-          ...(props.autoHeight
-            ? {
-                scrollbar: {
-                  vertical: capped ? ("auto" as const) : ("hidden" as const),
-                  horizontal: "auto" as const,
-                  horizontalScrollbarSize: 10,
-                  handleMouseWheel: true,
-                  alwaysConsumeMouseWheel: false,
-                },
-                scrollBeyondLastLine: false,
-              }
-            : {}),
-        }}
+    <div ref={wrapRef} className="dgm-diff">
+      <MultiFileDiff<Meta, undefined>
+        oldFile={oldFile}
+        newFile={newFile}
+        options={options}
+        lineAnnotations={annotations}
+        selectedLines={selected}
+        renderAnnotation={renderAnnotation}
       />
-    </div>
-  );
-}
-
-function Measure({ children, onHeight }: { children: React.ReactNode; onHeight: (h: number) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const report = () => onHeight(Math.ceil(el.getBoundingClientRect().height) + 12);
-    report();
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return (
-    <div ref={ref} className="px-3 pt-1.5 pb-1.5 font-sans" onKeyDown={(e) => e.stopPropagation()}>
-      {children}
     </div>
   );
 }
@@ -379,7 +232,16 @@ function CommentZone({
         <span className="font-medium">{fromGitHub ? "@" + comment.author!.slice(7) : "You"}</span>
         {fromGitHub && <Badge variant="outline">from the PR</Badge>}
         {editable && (
-          <Button variant="ghost" size="icon-xs" className="ml-auto" onClick={onRemove} aria-label="Delete comment">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove();
+            }}
+            aria-label="Delete comment"
+            title="Delete comment"
+          >
             <Trash2 />
           </Button>
         )}

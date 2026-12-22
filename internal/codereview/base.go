@@ -15,7 +15,7 @@ import (
 )
 
 // Rule sends branches whose name matches Pattern (a glob such as
-// "*auth-client*") to Base (a branch name such as "auth/staging").
+// "*mobile*") to Base (a branch name such as "mobile/develop").
 type Rule struct {
 	Pattern string `json:"pattern"`
 	Base    string `json:"base"`
@@ -236,7 +236,7 @@ func learn(merged [][2]string, defaultBase string, apps []string) []Rule {
 	return rules
 }
 
-// describeRule reads "*auth-client*" as "branch name contains auth-client".
+// describeRule reads "*mobile*" as "branch name contains mobile".
 func describeRule(pattern string) string {
 	inner := strings.TrimSuffix(strings.TrimPrefix(pattern, "*"), "*")
 	if len(pattern) > 2 && strings.HasPrefix(pattern, "*") && strings.HasSuffix(pattern, "*") && !strings.ContainsAny(inner, "*?[") {

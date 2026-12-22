@@ -1,22 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Browser, Events } from "@wailsio/runtime";
 import { toast } from "sonner";
-import {
-  Camera,
-  ChevronRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  ExternalLink,
-  FileCode2,
-  Folder,
-  GitPullRequest,
-  History,
-  Loader2,
-  MessageSquare,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RefreshCw,
-} from "lucide-react";
+import { Bot, Camera, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, ExternalLink, FileCode2, Folder, GitPullRequest, History, Loader2, MessageSquare, PanelLeftClose, PanelLeftOpen, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,6 +22,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { CodeDiff, type NewCodeComment } from "@/components/code-diff";
 import { agentLabel, ReviewPanel } from "@/components/review-panel";
+import { PreviewButton } from "@/components/preview-button";
+import { AgentReviewPanel } from "@/components/agent-review-panel";
+import { A11yIndicator, clearCodeChecks, CodeA11yList, useCodeA11y } from "@/components/code-a11y";
+import { clearJobs } from "@/lib/a11y-jobs";
+
+const previewOffered = (path: string) => /\.(vue|svelte|jsx|tsx|astro|html?|hbs|njk|erb|twig|liquid)$/i.test(path);
 import {
   CodeReviewService,
   Decision,
@@ -52,12 +43,13 @@ import {
   type Target,
   type Thread,
 } from "@/lib/api";
-import { languageFor } from "@/lib/code-lang";
 import { reanchor } from "@/lib/code-anchor";
 import { codeTree } from "@/lib/code-tree";
 import type { TreeNode } from "@/lib/tree";
 import { useReview } from "@/lib/use-review";
 import { cn } from "@/lib/utils";
+import { WorkerPoolContextProvider } from "@pierre/diffs/react";
+import { diffHighlighter, diffPool } from "@/lib/diff-worker";
 
 const statusLetter: Record<string, [string, string]> = {
   added: ["A", "text-success"],
@@ -70,6 +62,14 @@ const statusLetter: Record<string, [string, string]> = {
 const sectionId = (path: string) => "file-" + encodeURIComponent(path);
 
 export function CodeReviewView({ root }: { root: string }) {
+  return (
+    <WorkerPoolContextProvider poolOptions={diffPool} highlighterOptions={diffHighlighter}>
+      <ReviewBody root={root} />
+    </WorkerPoolContextProvider>
+  );
+}
+
+function ReviewBody({ root }: { root: string }) {
   const [session, setSession] = useState<CodeSession | null>(null);
   const [error, setError] = useState("");
   const [review, setReview] = useState<Review | null>(null);
@@ -81,6 +81,7 @@ export function CodeReviewView({ root }: { root: string }) {
   const [viewed, setViewed] = useState<Set<string>>(new Set());
   const [treeOpen, setTreeOpen] = useState(true);
   const [drawer, setDrawer] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
   const [current, setCurrent] = useState<string | null>(null);
   const jumping = useRef<(() => void) | null>(null);
   useEffect(() => () => jumping.current?.(), []);
@@ -307,6 +308,8 @@ export function CodeReviewView({ root }: { root: string }) {
   async function submit(decision: Decision, mode: string, target: string) {
     const done = await rv.submit(decision, mode, target);
     if (!done) return;
+    clearJobs(root);
+    clearCodeChecks(root);
     const who = review ? agentLabel(review) : "the agent";
     if (done.note) toast.info(done.note);
     else if (review?.origin === Origin.FromApp) {
@@ -412,6 +415,12 @@ export function CodeReviewView({ root }: { root: string }) {
             {files.length} files <span className="text-success">+{totals[0]}</span>{" "}
             <span className="text-danger">−{totals[1]}</span>
           </span>
+          {!session.folder && (
+            <Button variant={agentOpen ? "secondary" : "ghost"} size="sm" onClick={() => setAgentOpen((o) => !o)}>
+              <Bot />
+              Agent review
+            </Button>
+          )}
           {!session.folder && pr?.feedback && (pr.feedback.threads?.length ?? 0) > 0 && (
             <Button variant={showThreads ? "secondary" : "ghost"} size="sm" onClick={() => setShowThreads((s) => !s)}>
               <MessageSquare />
@@ -517,10 +526,20 @@ export function CodeReviewView({ root }: { root: string }) {
                 onToggleThread={(t) => includeThread(t)}
                 reviewId={review?.id}
                 resolveReview={async () => (await ensureReview())?.id ?? null}
+                targets={targets}
               />
             ))
           )}
         </div>
+        {agentOpen && !session.folder && (
+          <AgentReviewPanel
+            session={session}
+            targets={targets}
+            onJump={(file) => jumpTo(file)}
+            onFilesChanged={() => load(session.base.reason === "chosen" ? session.base.ref : "")}
+            onClose={() => setAgentOpen(false)}
+          />
+        )}
       </div>
 
       <div className="flex items-center gap-3 border-t px-4 py-2 text-sm">
@@ -531,13 +550,14 @@ export function CodeReviewView({ root }: { root: string }) {
           </span>
         ) : comments.length === 0 ? (
           <span className="text-muted-foreground">
-            Hover a line number and click <b>+</b> to comment. Select lines first to comment on a range.
+            Hover a line and click <b>+</b> to comment. Drag from <b>+</b> to comment on a range.
           </span>
         ) : null}
         {comments.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
+          <Button variant="ghost" size="sm" onClick={() => setDrawer(true)} title="Show all comments">
             <MessageSquare />
             {comments.length} {comments.length === 1 ? "comment" : "comments"}
+            <ChevronUp className="opacity-60" />
           </Button>
         )}
         <Button size="sm" className="ml-auto" disabled={!review && comments.length === 0} onClick={() => setDrawer(true)}>
@@ -546,7 +566,7 @@ export function CodeReviewView({ root }: { root: string }) {
       </div>
 
       <Sheet open={drawer} onOpenChange={setDrawer}>
-        <SheetContent side="right" className="w-[400px] gap-0 p-0 sm:max-w-[440px]">
+        <SheetContent side="right" showCloseButton={false} className="w-[400px] gap-0 p-0 sm:max-w-[440px]">
           <SheetTitle className="sr-only">Review</SheetTitle>
           {review && (
             <ReviewPanel
@@ -574,6 +594,7 @@ export function CodeReviewView({ root }: { root: string }) {
               }}
               onCopy={rv.copy}
               onClose={() => setDrawer(false)}
+              closeLabel="Close panel"
             />
           )}
         </SheetContent>
@@ -698,6 +719,7 @@ function FileSection(props: {
   onToggleThread: (t: Thread) => void;
   reviewId?: string;
   resolveReview: () => Promise<string | null>;
+  targets: Target[];
 }) {
   const { file, session } = props;
   const ref = useRef<HTMLElement>(null);
@@ -707,14 +729,20 @@ function FileSection(props: {
   const [since, setSince] = useState(false);
 
   const [diffHeight, setDiffHeight] = useState<number | null>(null);
+  const a11y = useCodeA11y(session.root, file.path, versions);
+  const [a11yOpen, setA11yOpen] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const io = new IntersectionObserver((e) => setNear(e.some((x) => x.isIntersecting)), {
-      root: props.scrollRoot.current,
-      rootMargin: "1200px 0px",
-    });
+    const io = new IntersectionObserver(
+      (e) => {
+        if (!e.some((x) => x.isIntersecting)) return;
+        setNear(true);
+        io.disconnect();
+      },
+      { root: props.scrollRoot.current, rootMargin: "1200px 0px" },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, [props.scrollRoot]);
@@ -777,6 +805,18 @@ function FileSection(props: {
             {since ? "Showing changes since your review" : "Changed since your review"}
           </Button>
         )}
+        <A11yIndicator a11y={a11y} root={session.root} file={file.path} open={a11yOpen} onToggle={() => setA11yOpen((o) => !o)} />
+        <PreviewButton
+          file={file}
+          session={session}
+          targets={props.targets}
+          onAddComment={
+            props.editable
+              ? (line, body) =>
+                  props.onAdd({ side: "new", startLine: line, endLine: line, code: versions?.new.split("\n")[line - 1] ?? "", body, attachments: [] })
+              : undefined
+          }
+        />
         <label className="text-muted-foreground ml-auto flex shrink-0 cursor-pointer items-center gap-1.5">
           <Checkbox checked={props.viewed} onCheckedChange={(v) => props.onViewed(v === true)} />
           Viewed
@@ -784,6 +824,20 @@ function FileSection(props: {
       </header>
       {!props.collapsed && (
         <>
+          {a11yOpen && (
+            <CodeA11yList
+              a11y={a11y}
+              root={session.root}
+              file={file.path}
+              previewOffered={previewOffered(file.path)}
+              lines={versions?.new.split("\n") ?? []}
+              onAddComment={
+                props.editable
+                  ? (start, end, code, body) => props.onAdd({ side: "new", startLine: start, endLine: end, code, body, attachments: [] })
+                  : undefined
+              }
+            />
+          )}
           {lost.length > 0 && (
             <p className="text-muted-foreground border-b px-4 py-1.5 text-xs">
               The code {lost.length === 1 ? "1 comment refers to is" : `${lost.length} comments refer to is`} no longer in
@@ -802,12 +856,9 @@ function FileSection(props: {
           ) : (
             <CodeDiff
               key={showSince ? "since" : "base"}
-              autoHeight
-              language={languageFor(file.path)}
+              path={file.path}
               original={showSince ? previous! : versions.old}
               modified={versions.new}
-              sideBySide={false}
-              autoInline={false}
               comments={showSince ? [] : shown}
               threads={showSince ? [] : props.threads}
               includedThreads={props.includedThreads}
