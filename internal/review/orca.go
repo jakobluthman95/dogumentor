@@ -152,8 +152,20 @@ func OrcaDeliver(ctx context.Context, handle string, r *Review) error {
 	if r.Kind == Doc {
 		what = r.Rel
 	}
+	if r.Kind == Finding {
+		return OrcaSend(ctx, handle, fmt.Sprintf("Please fix a code review finding I sent from Dogumentor. Run `dgm review show %s` "+
+			"(or call the Dogumentor pending_reviews tool) to read it.", r.ID))
+	}
 	text := fmt.Sprintf("I left review comments on %s in Dogumentor. Run `dgm review show %s` (or call the Dogumentor "+
 		"pending_reviews tool) to read them, then address each comment.", what, r.ID)
+	return OrcaSend(ctx, handle, text)
+}
+
+// OrcaSend types text into an Orca terminal agent and submits it.
+func OrcaSend(ctx context.Context, handle, text string) error {
+	if !strings.HasPrefix(handle, "term_") {
+		return fmt.Errorf("invalid Orca terminal handle %q", handle)
+	}
 	_, err := orcaJSON(ctx, "terminal", "send", "--terminal", handle, "--text", text, "--enter", "--wait-submit", "5")
 	return err
 }

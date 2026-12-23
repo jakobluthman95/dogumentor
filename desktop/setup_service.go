@@ -2,9 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/jakobluthman95/dogumentor/internal/connect"
 	"github.com/jakobluthman95/dogumentor/internal/guide"
@@ -169,4 +172,19 @@ func (s *SetupService) Reveal(which string) error {
 		return exec.Command("open", dir).Run()
 	}
 	return errors.New("unknown location")
+}
+
+// ReportError appends an error from the app's page to app.log in the
+// config folder, so a crash can be looked into afterwards.
+func (s *SetupService) ReportError(text string) {
+	path := filepath.Join(setup.ConfigDir(), "app.log")
+	if info, err := os.Stat(path); err == nil && info.Size() > 512<<10 {
+		_ = os.Rename(path, path+".old")
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n\n", time.Now().Format(time.RFC3339), strings.TrimSpace(text))
 }

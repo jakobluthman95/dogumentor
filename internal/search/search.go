@@ -26,7 +26,7 @@ const findUsage = `Usage:
   --json         print JSON, for agents
 
 Docs without an agent index still match: repo and app come from their folder
-({repo}/{app}/…) and the ticket from the file name (TAP-1234-…).`
+({repo}/{app}/…) and the ticket from the file name (ABC-1234-…).`
 
 type Doc struct {
 	Path     string    `json:"path"`

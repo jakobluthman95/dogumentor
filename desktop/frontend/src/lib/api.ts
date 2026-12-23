@@ -1,14 +1,18 @@
 export {
+  BoardService,
   DocsService,
   HistoryService,
   NotionService,
   CodeReviewService,
+  PRService,
   ReviewService,
   SetupService,
   ShareService,
   UpdateService,
 } from "../../bindings/github.com/jakobluthman95/dogumentor/desktop";
 export type {
+  BoardFile,
+  BoardList,
   DiffView,
   Doc,
   DocFile,
@@ -30,7 +34,35 @@ export type {
   Statuses,
   Version,
   UpdateState,
+  AgentReviewStart,
+  RepoReviewInstructions,
+  RequestView,
+  Requests as ReviewRequests,
 } from "../../bindings/github.com/jakobluthman95/dogumentor/desktop";
+export type {
+  Applied,
+  Coverage,
+  Excluded,
+  Instruction,
+  RepoField,
+  Resolution,
+  Risk,
+  RuleProposal,
+  Finding,
+  Imported,
+  Job as AgentReview,
+  Standing,
+  StaticFinding,
+  StaticNote,
+  Step as ReviewStep,
+  Suggestion,
+  Verdict,
+  YourInstructions,
+} from "../../bindings/github.com/jakobluthman95/dogumentor/internal/pr-review";
+export type { PRWatch, PRWatchRepo } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/settings";
+export type { Status as GitHubStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/ghcli";
+export { State as GitHubState } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/ghcli";
+export type { Info as BoardInfo, Link as BoardLink } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/board";
 export type { PageStatus } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/notion";
 export type { Attachment, Comment, Review } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";
 export { Decision, Kind, Origin } from "../../bindings/github.com/jakobluthman95/dogumentor/internal/review";

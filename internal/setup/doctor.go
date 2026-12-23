@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"fmt"
 	"github.com/jakobluthman95/dogumentor/internal/agents"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/ghcli"
 	"github.com/jakobluthman95/dogumentor/internal/notion"
 	"github.com/jakobluthman95/dogumentor/internal/share"
 	"github.com/jakobluthman95/dogumentor/internal/skill"
@@ -81,6 +83,14 @@ func Checks(dir string) []Check {
 		add("git", CheckInfo, "not found (needed for dgm share, notion diff and skill diff)")
 	}
 	optional("github", gh, ghDetail)
+	switch st := ghcli.Check(context.Background()); st.State {
+	case ghcli.Ready:
+		add("gh", CheckOK, st.Detail)
+	case ghcli.Missing:
+		add("gh", CheckInfo, st.Detail)
+	default:
+		add("gh", CheckProblem, st.Detail)
+	}
 
 	skillChecks(add)
 	if old := LegacyEnvVars(); len(old) > 0 {

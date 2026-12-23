@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CheckState, errorMessage, SetupService, type Check, type DocsFolder } from "@/lib/api";
 import { openHelp } from "@/lib/help";
 import { cn } from "@/lib/utils";
+import { GitHubCliCard } from "@/components/github-cli-card";
 import { AgentsCard } from "@/components/agents-card";
 import { CliCard } from "@/components/cli-card";
 
@@ -71,11 +72,12 @@ export function FirstRun({ onDone }: { onDone: () => void }) {
           )}
           {step === 3 && (
             <section className="grid gap-3">
-              <h2 className="text-lg font-semibold">Publishing (optional)</h2>
+              <h2 className="text-lg font-semibold">GitHub and publishing (optional)</h2>
               <p className="text-muted-foreground text-sm">
-                Dogumentor works fully without these. Set them up if you want to publish docs to Notion, or share them by
-                a secret GitHub link.
+                Dogumentor works fully without these. Some features need the GitHub CLI (<code>gh</code>) itself and
+                stay off without it; publishing to Notion and sharing by a secret GitHub link are set up separately.
               </p>
+              <GitHubCliCard compact />
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => openHelp("notion", "connecting-notion")}>
                   How to connect Notion

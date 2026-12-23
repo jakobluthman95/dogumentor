@@ -100,14 +100,31 @@ func GetSession(docsDir, id string) (Session, bool) {
 	return s, ok
 }
 
-// RecentSessions returns sessions seen within the window, newest first.
+// RecentSessions returns sessions seen within the window, newest first:
+// those that called a hook, and those in an agent's own records.
 func RecentSessions(docsDir string, window time.Duration) []Session {
 	cutoff := time.Now().Add(-window)
-	var out []Session
+	found := map[string]Session{}
 	for id, s := range loadSessions(docsDir) {
-		if !isAgentDefault(id) && s.LastSeen.After(cutoff) {
-			out = append(out, s)
+		if !isAgentDefault(id) && s.LastSeen.After(cutoff) && !isHelper(s) {
+			found[id] = s
 		}
+	}
+	for _, s := range storedSessions(cutoff) {
+		if known, ok := found[s.ID]; ok {
+			if known.LastSeen.After(s.LastSeen) {
+				s.LastSeen = known.LastSeen
+			}
+			s.Plans = known.Plans
+			if known.Agent == s.Agent && known.Client != "" {
+				s.Client = known.Client
+			}
+		}
+		found[s.ID] = s
+	}
+	out := make([]Session, 0, len(found))
+	for _, s := range found {
+		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
 	return out

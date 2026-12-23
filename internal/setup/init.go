@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jakobluthman95/dogumentor/internal/docs"
+	"github.com/jakobluthman95/dogumentor/internal/ghcli"
 	"github.com/jakobluthman95/dogumentor/internal/notion"
 	"github.com/jakobluthman95/dogumentor/internal/share"
 	"github.com/jakobluthman95/dogumentor/internal/term"
@@ -101,6 +103,7 @@ func Init(args []string) error {
 		cli:      "gh",
 		check:    share.CheckAccess,
 	})
+	ghNotice()
 
 	if exists && sameValues(current, values) {
 		fmt.Println("\nNothing changed.")
@@ -145,6 +148,24 @@ func askYesNo(question string) bool {
 	fmt.Printf("%s [y/N] ", question)
 	a := strings.ToLower(readLine())
 	return a == "y" || a == "yes"
+}
+
+// ghNotice says that some features need the GitHub CLI itself, whatever
+// token dgm share uses, and how gh stands now.
+func ghNotice() {
+	fmt.Println()
+	fmt.Println("GitHub CLI: " + ghcli.Features + " in the desktop app work only through the gh CLI; a token isn't enough.")
+	st := ghcli.Check(context.Background())
+	switch st.State {
+	case ghcli.Ready:
+		fmt.Println(term.DimStyle.Render("  ✓ gh is " + st.Detail))
+	case ghcli.Missing:
+		fmt.Println(term.DimStyle.Render("  · gh isn't installed. To turn these on: brew install gh, then gh auth login"))
+	case ghcli.LoggedOut:
+		fmt.Println(term.DimStyle.Render("  · gh is installed but not logged in. To turn these on: gh auth login"))
+	default:
+		fmt.Println(term.DimStyle.Render("  · couldn't check gh: " + st.Detail))
+	}
 }
 
 func askPublishing(values, current map[string]string, fromShell map[string]bool, p publishing) {

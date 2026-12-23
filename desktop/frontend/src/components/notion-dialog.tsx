@@ -132,7 +132,7 @@ export function NotionDialog({ rel, page, open, onOpenChange }: Props) {
                   id="notion-props"
                   value={props}
                   onChange={(e) => setProps(e.target.value)}
-                  placeholder={"Category=Explanation\nAudience=Developer"}
+                  placeholder={"Property=Value\nOther property=Value"}
                   rows={3}
                 />
               </div>

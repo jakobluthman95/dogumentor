@@ -175,3 +175,43 @@ func Attach(ctx context.Context, docsDir string, info AgentInfo, wake <-chan str
 		}
 	}
 }
+
+// Call posts in as JSON to path on the app's socket and decodes the reply
+// into out, starting the app first when it isn't running.
+func Call(docsDir, path string, in, out any, timeout time.Duration) error {
+	if err := EnsureApp(docsDir); err != nil {
+		return err
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	resp, err := socketClient(docsDir, timeout).Post("http://dogumentor"+path, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("talking to the Dogumentor desktop app: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("Dogumentor desktop app: %s", bytes.TrimSpace(msg))
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// OpenRequest asks the app to show a doc or a board.
+type OpenRequest struct {
+	Kind string `json:"kind"`
+	Ref  string `json:"ref"`
+}
+
+const (
+	OpenDoc   = "doc"
+	OpenBoard = "board"
+)
+
+// OpenInApp shows a doc or a board in the desktop app and brings its window to
+// the front, starting the app first when it isn't running.
+func OpenInApp(docsDir, kind, ref string) error {
+	var out struct{}
+	return Call(docsDir, "/open", OpenRequest{Kind: kind, Ref: ref}, &out, 10*time.Second)
+}

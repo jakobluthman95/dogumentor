@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -66,6 +67,53 @@ type Agent struct {
 	// SessionEnv is the variable holding the session ID in commands the
 	// agent runs, when it sets one.
 	SessionEnv string
+	// InboxEnv holds the variables with the session's message inbox socket
+	// and its token, in hook commands; a review posted there arrives at once.
+	InboxEnv [2]string
+	// Transcripts is where the agent keeps a session's transcript, relative
+	// to home, with {id} for the session ID. TitleKeys are the fields in its
+	// JSON lines that name the session, best first: the user's own title,
+	// the agent's, then the latest message.
+	Transcripts string
+	TitleKeys   []string
+	// Bundled are the agent's command inside an app, relative to an
+	// Applications folder, for when it isn't on PATH.
+	Bundled []string
+	// Queue is the command's arguments for sending {text} to session {id}.
+	// A running session starts on it at once.
+	Queue []string
+	// Sessions is the agent's own record of its sessions, when it keeps one.
+	Sessions *SessionStore
+	// RepoInstructions are the instruction files the agent reads from a
+	// repo's root, which code review also reads as review instructions.
+	RepoInstructions []string
+}
+
+// SessionStore is where an agent records its sessions, relative to home.
+type SessionStore struct {
+	// Files matches the session files; {id} is the session ID.
+	Files string
+	// Names has a JSON line with id and thread_name per named session.
+	Names string
+	// Lock is a file the agent holds a lock on while session {id} is open.
+	Lock string
+}
+
+// SharedRepoInstructions is the instruction file most agents read.
+const SharedRepoInstructions = "AGENTS.md"
+
+// RepoInstructionFiles lists every agent's repo instruction files, the
+// shared one first, without repeats.
+func RepoInstructionFiles() []string {
+	out := []string{SharedRepoInstructions}
+	for _, a := range list {
+		for _, f := range a.RepoInstructions {
+			if !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }
 
 var list = []Agent{
@@ -76,20 +124,32 @@ var list = []Agent{
 		SkillDir: ".claude/skills",
 		MCP:      MCP{Format: MCPCommand},
 		PlanHook: true, Delivery: DeliverPush, PermissionModes: true,
-		SessionEnv: "CLAUDE_CODE_SESSION_ID",
+		SessionEnv:       "CLAUDE_CODE_SESSION_ID",
+		InboxEnv:         [2]string{"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN"},
+		Transcripts:      ".claude/projects/*/{id}.jsonl",
+		TitleKeys:        []string{"customTitle", "aiTitle", "lastPrompt"},
+		RepoInstructions: []string{"CLAUDE.md"},
 	},
 	{
 		ID: "codex", Label: "Codex",
 		ClientNames: []string{"codex-mcp-client", "codex"},
 		Commands:    []string{"codex"}, Apps: []string{"Codex.app"}, Dirs: []string{".codex"},
+		Bundled:     []string{"ChatGPT.app/Contents/Resources/codex-cli/bin/codex"},
 		ReadsShared: true,
 		MCP:         MCP{Format: MCPTOML, Files: []string{".codex/config.toml"}},
 		Delivery:    DeliverPush,
+		Queue:       []string{"queue", "--thread={id}", "--message={text}"},
+		Sessions: &SessionStore{
+			Files: ".codex/sessions/*/*/*/rollout-*{id}.jsonl",
+			Names: ".codex/session_index.jsonl",
+			Lock:  ".codex/thread-writer-locks/{id}.lock",
+		},
 	},
 	{
 		ID: "cursor", Label: "Cursor", Note: "also Grok Build",
-		ClientNames: []string{"cursor-vscode", "cursor"},
-		Commands:    []string{"cursor-agent", "cursor"}, Apps: []string{"Cursor.app"}, Dirs: []string{".cursor"},
+		RepoInstructions: []string{".cursorrules"},
+		ClientNames:      []string{"cursor-vscode", "cursor"},
+		Commands:         []string{"cursor-agent", "cursor"}, Apps: []string{"Cursor.app"}, Dirs: []string{".cursor"},
 		ReadsShared: true,
 		MCP:         MCP{Format: MCPJSON, Files: []string{".cursor/mcp.json"}, Section: "mcpServers"},
 		Delivery:    DeliverSession,
@@ -101,6 +161,7 @@ var list = []Agent{
 		ReadsShared: true,
 		MCP:         MCP{Format: MCPJSON, Files: []string{".gemini/settings.json"}, Section: "mcpServers"},
 		PlanHook:    true, Delivery: DeliverPush,
+		RepoInstructions: []string{"GEMINI.md"},
 	},
 	{
 		ID: "antigravity", Label: "Antigravity",
@@ -227,6 +288,26 @@ func (a Agent) Detected(home string) bool {
 		}
 	}
 	return false
+}
+
+// Executables are the agent's commands on this computer: the ones inside
+// its apps first, since they match the running app, then those on PATH.
+func (a Agent) Executables(home string) []string {
+	var out []string
+	for _, b := range a.Bundled {
+		for _, d := range []string{"/Applications", filepath.Join(home, "Applications")} {
+			p := filepath.Join(d, filepath.FromSlash(b))
+			if info, err := os.Stat(p); err == nil && !info.IsDir() {
+				out = append(out, p)
+			}
+		}
+	}
+	for _, c := range a.Commands {
+		if p, err := exec.LookPath(c); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // SharedSkillDir is where the shared copy of Dogumentor's skill lives.

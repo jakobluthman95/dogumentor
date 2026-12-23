@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronRight, Loader2, Plug, RefreshCw, Unplug } from "lucide-react";
+import { ChevronRight, Loader2, Plug, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -59,7 +59,11 @@ export function AgentsCard({ onChanged, compact = false }: { onChanged?: () => v
         setError(errorMessage(err));
       });
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, [load]);
 
   async function preview(id: string, remove = false, takePlan = false) {
     setBusy(id);
@@ -125,6 +129,17 @@ export function AgentsCard({ onChanged, compact = false }: { onChanged?: () => v
           </Button>
         )}
       </div>
+      {a.approve && (
+        <div role="status" className="border-warning/40 bg-warning/10 flex w-full items-start gap-2 rounded-md border px-3 py-2">
+          <ShieldAlert className="text-warning mt-0.5 size-4 shrink-0" />
+          <div className="grid gap-0.5">
+            <span className="font-medium">Approve the hooks in {a.label}</span>
+            <span className="text-muted-foreground">
+              {a.approve} Until then, reviews you send to a closed session don&apos;t arrive. This message goes away when it&apos;s done.
+            </span>
+          </div>
+        </div>
+      )}
     </li>
   );
 

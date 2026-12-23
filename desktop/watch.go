@@ -13,6 +13,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/jakobluthman95/dogumentor/internal/board"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 	"github.com/jakobluthman95/dogumentor/internal/history"
 )
@@ -105,6 +106,14 @@ func (w *watcher) handle(fw *fsnotify.Watcher, ev fsnotify.Event) {
 			w.later("tree", func() { w.emit(EventTreeChanged, "") })
 			return
 		}
+	}
+	if board.IsBoard(base) {
+		if ev.Has(fsnotify.Create) || ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+			w.later("tree", func() { w.emit(EventTreeChanged, "") })
+		}
+		r := filepath.ToSlash(rel)
+		w.later(rel, func() { w.emit(EventBoardsChanged, r) })
+		return
 	}
 	if !docs.IsMarkdown(base) {
 		if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {

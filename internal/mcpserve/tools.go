@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/jakobluthman95/dogumentor/internal/board"
 	"github.com/jakobluthman95/dogumentor/internal/docs"
 	"github.com/jakobluthman95/dogumentor/internal/review"
 	"github.com/jakobluthman95/dogumentor/internal/search"
@@ -30,7 +32,7 @@ type ReviewPlanIn struct {
 
 type ReviewCodeIn struct {
 	Repo string `json:"repo,omitempty" jsonschema:"a folder inside the git repo to review; defaults to the folder the agent runs in"`
-	Base string `json:"base,omitempty" jsonschema:"the branch to compare with, such as main or auth/staging; detected when empty (the open PR's base, a remembered base or a rule)"`
+	Base string `json:"base,omitempty" jsonschema:"the branch to compare with, such as main or mobile/develop; detected when empty (the open PR's base, a remembered base or a rule)"`
 }
 
 type StartedOut struct {
@@ -59,7 +61,7 @@ type PendingOut struct {
 
 type FindIn struct {
 	Query  string `json:"query,omitempty" jsonschema:"2-4 key terms"`
-	Ticket string `json:"ticket,omitempty" jsonschema:"ticket key such as TAP-1234"`
+	Ticket string `json:"ticket,omitempty" jsonschema:"ticket key such as ABC-1234"`
 	Repo   string `json:"repo,omitempty"`
 	App    string `json:"app,omitempty" jsonschema:"app or package within the repo"`
 	Status string `json:"status,omitempty"`
@@ -69,6 +71,7 @@ type FindIn struct {
 
 type FindOut struct {
 	Results []search.Result `json:"results"`
+	Boards  []board.Match   `json:"boards" jsonschema:"whiteboards that match, by title, path and the text on them"`
 	Note    string          `json:"note,omitempty"`
 }
 
@@ -117,14 +120,63 @@ func (s *Server) register(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "find_docs",
 		Description: "Search the user's docs folder, the same as dgm find: ranked results with why they matched, " +
-			"and each doc's summary, status, PR and caveats. Read-only.",
+			"and each doc's summary, status, PR and caveats. Whiteboards that match, by title, path and the text on " +
+			"them, come under boards (left out when filtering by status or path). Read-only.",
 	}, learn(s, s.findDocs))
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "read_doc",
 		Description: "Read one doc from the docs folder. Read-only; paths outside the docs folder are refused. " +
 			"Returns a hash to pass to update_doc, and whether update_doc accepts the doc.",
 	}, learn(s, s.readDoc))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "open_in_app",
+		Description: "Show a doc or a whiteboard in the Dogumentor desktop app and bring its window to the front, " +
+			"starting the app if it isn't running. Use it when you've written or changed something the user should " +
+			"look at, or when they ask to see it. Changes nothing.",
+	}, learn(s, s.openInApp))
 	s.registerDocTools(srv)
+	s.registerBoardTools(srv)
+	s.registerPRTools(srv)
+}
+
+type OpenIn struct {
+	Path string `json:"path" jsonschema:"a doc or a board (.excalidraw) relative to the docs folder, or a board's draft:<id>"`
+}
+
+type OpenOut struct {
+	Kind string `json:"kind" jsonschema:"doc or board"`
+	Ref  string `json:"ref"`
+}
+
+func (s *Server) openInApp(_ context.Context, _ *mcp.CallToolRequest, in OpenIn) (*mcp.CallToolResult, OpenOut, error) {
+	ref := strings.TrimSpace(in.Path)
+	if board.IsDraft(ref) || board.IsBoard(ref) {
+		if !board.IsDraft(ref) {
+			rel, err := board.CleanRel(ref)
+			if err != nil {
+				return nil, OpenOut{}, err
+			}
+			ref = filepath.ToSlash(rel)
+		}
+		if !board.Exists(s.dir, ref) {
+			return nil, OpenOut{}, fmt.Errorf("no board at %s", ref)
+		}
+		if err := review.OpenInApp(s.dir, review.OpenBoard, ref); err != nil {
+			return nil, OpenOut{}, err
+		}
+		return nil, OpenOut{Kind: review.OpenBoard, Ref: ref}, nil
+	}
+	_, rel, err := s.docPath(ref)
+	if err != nil {
+		return nil, OpenOut{}, err
+	}
+	if !strings.EqualFold(filepath.Ext(rel), ".md") || strings.HasPrefix(rel, ".") || strings.Contains(rel, "/.") {
+		return nil, OpenOut{}, fmt.Errorf("%s isn't a doc the app shows: give a Markdown doc or a board", rel)
+	}
+	if err := review.OpenInApp(s.dir, review.OpenDoc, rel); err != nil {
+		return nil, OpenOut{}, err
+	}
+	return nil, OpenOut{Kind: review.OpenDoc, Ref: rel}, nil
 }
 
 // learn records which client calls, for newer clients that send it with
@@ -274,7 +326,11 @@ func (s *Server) findDocs(_ context.Context, _ *mcp.CallToolRequest, in FindIn) 
 		Status: in.Status,
 		Path:   in.Path,
 	}, limit)
-	return nil, FindOut{Results: res, Note: s.note()}, nil
+	boards := []board.Match{}
+	if in.Status == "" && in.Path == "" {
+		boards = board.Find(s.dir, board.Query{Terms: strings.Fields(in.Query), Ticket: in.Ticket, Repo: in.Repo, App: in.App}, limit)
+	}
+	return nil, FindOut{Results: res, Boards: boards, Note: s.note()}, nil
 }
 
 func (s *Server) readDoc(_ context.Context, _ *mcp.CallToolRequest, in ReadIn) (*mcp.CallToolResult, ReadOut, error) {

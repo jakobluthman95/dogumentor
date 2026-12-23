@@ -216,7 +216,11 @@ func planHooks(a agents.Agent, o Options, pending map[string][]byte) ([]Step, []
 		case err != nil:
 			steps = append(steps, Step{Part: PartHooks, Kind: KindManual, Path: path, Note: term.Tildify(path) + ": " + err.Error()})
 		case res.changed:
-			st, err := fileStep(PartHooks, path, old, res.updated, "Add Dogumentor's hooks to "+term.Tildify(path), !rewritten)
+			note := "Add Dogumentor's hooks to " + term.Tildify(path)
+			if res.fixed {
+				note = "Update Dogumentor's hooks in " + term.Tildify(path) + ": some were set up for another agent"
+			}
+			st, err := fileStep(PartHooks, path, old, res.updated, note, !rewritten)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -229,8 +233,8 @@ func planHooks(a agents.Agent, o Options, pending map[string][]byte) ([]Step, []
 				Note: "Another tool already handles plans (" + res.other + "), so Dogumentor's plan hook wasn't added. " +
 					"Use --take-plan-hook (or Take over in the app) to let Dogumentor handle them instead."})
 		}
-		if a.ID == "codex" && res.changed {
-			hints = append(hints, "Codex asks you to trust new hooks: run /hooks in Codex once.")
+		if hf.approve != "" && res.changed {
+			hints = append(hints, "One more step after connecting: "+hf.approve+" Also approve any other tool's hook it lists as new, if you use it.")
 		}
 	} else {
 		note := a.Label + " has no hooks Dogumentor can use. "

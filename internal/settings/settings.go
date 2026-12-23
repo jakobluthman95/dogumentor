@@ -20,7 +20,39 @@ type Settings struct {
 	BaseRules map[string][]codereview.Rule `json:"baseRules"`
 	// SetupDone: the app's first-run setup was finished or skipped.
 	SetupDone bool `json:"setupDone,omitempty"`
+	// PRWatch says which review requests the app checks for.
+	PRWatch PRWatch `json:"prWatch"`
 }
+
+// PRWatch is which pull requests the app tells the user about when they're
+// asked to review them. Nothing is checked until Repos has an entry.
+type PRWatch struct {
+	// Minutes between checks; 0 means DefaultPRInterval.
+	Minutes int           `json:"minutes,omitempty"`
+	Repos   []PRWatchRepo `json:"repos"`
+	// Notify: send a desktop notification for each new request.
+	Notify *bool `json:"notify,omitempty"`
+}
+
+// PRWatchRepo is one watched repo, "owner/name", and the branches its PRs
+// must be about to be merged into (globs such as "release/*"; empty: any).
+type PRWatchRepo struct {
+	Repo  string   `json:"repo"`
+	Bases []string `json:"bases"`
+}
+
+const DefaultPRInterval = 10
+
+// Interval is how often to check, clamped to 2 minutes to a day.
+func (w PRWatch) Interval() int {
+	if w.Minutes <= 0 {
+		return DefaultPRInterval
+	}
+	return min(max(w.Minutes, 2), 24*60)
+}
+
+// Notifies reports whether new requests should send a notification.
+func (w PRWatch) Notifies() bool { return w.Notify == nil || *w.Notify }
 
 var mu sync.Mutex
 
@@ -50,6 +82,9 @@ func load() (*Settings, error) {
 	}
 	if s.BaseRules == nil {
 		s.BaseRules = map[string][]codereview.Rule{}
+	}
+	if s.PRWatch.Repos == nil {
+		s.PRWatch.Repos = []PRWatchRepo{}
 	}
 	return s, nil
 }

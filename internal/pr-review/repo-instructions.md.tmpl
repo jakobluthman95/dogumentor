@@ -1,0 +1,68 @@
+# Review instructions for {{.Repo}}
+
+The user wrote these for reviews of {{.Repo}} in Dogumentor. Follow them before the repo's own instruction files and the general review guide. When they disagree, these win.
+{{with .Answers.about}}
+## About the project
+
+Use this to judge how much a problem matters and how risky the change is.
+
+{{.}}
+{{end}}{{with .Answers.focus}}
+## What matters most
+
+Check these first and spend most of your time on them. A change that touches one of them is at least medium risk.
+
+{{.}}
+{{end}}{{with .Answers.security}}
+## Security and privacy
+
+A change that breaks one of these is a critical or high finding. Name this section as the finding's standard.
+
+{{.}}
+{{end}}{{with .Answers.conventions}}
+## Conventions and best practice
+
+Report a clear break of these as a finding, quote the rule, and name this section as the standard. Don't report small deviations that are the simplest option.
+
+{{.}}
+{{end}}{{with .Answers.accessibility}}
+## Accessibility
+
+Check changed UI against this. Report breaks in the accessibility category.
+
+{{.}}
+{{end}}{{with .Answers.performance}}
+## Performance
+
+Besides clear problems, check the limits named here.
+
+{{.}}
+{{end}}{{with .Answers.tests}}
+## Tests
+
+Report missing tests only where this section asks for them.
+
+{{.}}
+{{end}}{{with .Answers.careful}}
+## Areas that need extra care
+
+A change in one of these places is at least medium risk. Add a check for a person when only a person can confirm it's safe.
+
+{{.}}
+{{end}}{{with .Answers.ignore}}
+## What not to report
+
+Leave these alone, even when they look wrong.
+
+{{.}}
+{{end}}{{with .Answers.blocking}}
+## What should block a merge
+
+Problems like these are critical or high, so the recommendation is changes_needed. Anything else is at most medium, so it can't block the merge on its own.
+
+{{.}}
+{{end}}{{with .Answers.extra}}
+## Anything else
+
+{{.}}
+{{end}}

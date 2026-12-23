@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jakobluthman95/dogumentor/internal/agents"
@@ -23,6 +24,7 @@ const (
 	StateOther   = "other"   // another tool handles it
 	StateNotes   = "notes"   // reviews arrive through tool results only
 	StatePending = "pending" // set up, but plans show in the agent
+	StateApprove = "approve" // set up, but the user hasn't approved the hooks in the agent
 )
 
 // Status is how one agent is connected, part by part.
@@ -36,6 +38,8 @@ type Status struct {
 	Tools        string `json:"tools"`
 	PlanHook     string `json:"planHook"`
 	Delivery     string `json:"delivery"`
+	// Approve says how to approve the hooks, while the agent waits for it.
+	Approve string `json:"approve,omitempty"`
 }
 
 // Statuses lists every agent and how far it's connected.
@@ -86,6 +90,14 @@ func statusOf(a agents.Agent, o Options) Status {
 			if st.Delivery == StatePending {
 				st.Delivery = StateOK
 			}
+			if hf := hookFiles[a.ID]; st.Delivery == StateOK && hf.trust != "" {
+				path := hf.path(o.Home)
+				hooks, _ := os.ReadFile(path)
+				saved, _ := os.ReadFile(filepath.Join(o.Home, filepath.FromSlash(hf.trust)))
+				if needsApproval(hooks, saved, hf, path, a.ID) {
+					st.Delivery, st.Approve = StateApprove, hf.approve
+				}
+			}
 		}
 	}
 	st.Connected = st.Tools == StateOK
@@ -106,7 +118,7 @@ func partState(p *Plan, part string) string {
 				state = StateManual
 			}
 		case KindKept:
-			if state == StateOK {
+			if state == StateOK && !strings.Contains(s.Note, "Another tool") {
 				state = StateUpdate
 			}
 		case KindChange:
@@ -227,7 +239,7 @@ func confirmAndApply(p *Plan, yes bool) error {
 }
 
 func printStatuses(list []Status) {
-	sym := map[string]string{StateOK: "✓", StateMissing: "✗", StateUpdate: "↻", StateManual: "·", StateNone: "–", StateOther: "◐", StateNotes: "·", StatePending: "◐"}
+	sym := map[string]string{StateOK: "✓", StateMissing: "✗", StateUpdate: "↻", StateManual: "·", StateNone: "–", StateOther: "◐", StateNotes: "·", StatePending: "◐", StateApprove: "!"}
 	fmt.Printf("%-20s %-13s %-6s %-6s %-7s %s\n", "Agent", "Instructions", "Tools", "Plans", "Reviews", "ID")
 	for _, s := range list {
 		if !s.Detected && !s.Connected {
@@ -235,7 +247,12 @@ func printStatuses(list []Status) {
 		}
 		fmt.Printf("%-20s %-13s %-6s %-6s %-7s %s\n", s.Label, sym[s.Instructions], sym[s.Tools], sym[s.PlanHook], sym[s.Delivery], s.ID)
 	}
-	fmt.Println("\n✓ set up  ✗ missing  ↻ needs an update  ◐ partly (another tool, or plans still show in the agent)  · by hand / tool results  – not available")
+	for _, s := range list {
+		if s.Approve != "" {
+			fmt.Println("\n! " + s.Approve)
+		}
+	}
+	fmt.Println("\n✓ set up  ✗ missing  ↻ needs an update  ! needs your approval in the agent  ◐ partly (another tool, or plans still show in the agent)  · by hand / tool results  – not available")
 	fmt.Println("Connect one with: dgm connect <agent>. Agents not found on this Mac are hidden; dgm connect <agent> works for them too.")
 }
 

@@ -61,7 +61,7 @@ func New(dir string, args []string) error {
 	if len(pos) == 3 {
 		ticket = strings.ToUpper(pos[1])
 	} else if m := docs.TicketInName.FindStringSubmatch(slug); m != nil && m[0] == slug {
-		return errors.New("new needs a slug after the ticket, e.g. dgm new summary TAP-123 fetch-header-bug")
+		return errors.New("new needs a slug after the ticket, e.g. dgm new summary ABC-123 fetch-header-bug")
 	}
 	slug = kebab(slug)
 	if slug == "" {
@@ -127,11 +127,11 @@ func Draft(n NewDoc) (Drafted, error) {
 	}
 	repo := strings.TrimSpace(n.Repo)
 	if repo == "" || strings.ContainsAny(repo, `/\`) || strings.HasPrefix(repo, ".") {
-		return Drafted{}, errors.New("repo must be the repo's folder name, such as web-monorepo")
+		return Drafted{}, errors.New("repo must be the repo's folder name, such as my-repo")
 	}
 	app := strings.TrimSpace(n.App)
 	if strings.ContainsAny(app, `/\`) || strings.HasPrefix(app, ".") {
-		return Drafted{}, errors.New("app must be a folder name, such as auth-client")
+		return Drafted{}, errors.New("app must be a folder name, such as web")
 	}
 	ticket := strings.ToUpper(strings.TrimSpace(n.Ticket))
 	title := n.Title

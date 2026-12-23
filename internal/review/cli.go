@@ -27,6 +27,10 @@ const usage = `Usage:
   dgm review code --snapshot [--repo <dir>]
                                  save a plain folder's files as that snapshot
   dgm review inbox               print reviews sent from the app and mark them delivered
+  dgm review watch [--session <id>]
+                                 wait until a review is sent to this session (or to any
+                                 agent), print it and exit; run it in the background to
+                                 be woken when one arrives
   dgm review show <id>           print one review's feedback (read-only)
   dgm review status              show whether the app runs and how many reviews wait
 
@@ -52,6 +56,13 @@ func Run(dir string, args []string) error {
 		return statusCmd(dir)
 	case "inbox":
 		return inboxCmd(dir)
+	case "watch":
+		fs := flag.NewFlagSet("review watch", flag.ContinueOnError)
+		session := fs.String("session", "", "the session to watch for (default: from the agent running this command)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		return watchCmd(dir, *session, 2*time.Second, os.Stdout)
 	case "show":
 		if len(args) != 2 {
 			return errors.New("usage: dgm review show <id>")
@@ -166,6 +177,25 @@ func inboxCmd(dir string) error {
 	}
 	fmt.Print(InboxText(got))
 	return nil
+}
+
+func watchCmd(dir, session string, every time.Duration, out io.Writer) error {
+	if session == "" {
+		session = shellSession()
+	}
+	var targets []string
+	if session != "" {
+		targets = append(targets, TargetSession+session)
+	}
+	for {
+		if Waiting(dir, targets) > 0 {
+			if got := TakeInbox(dir, targets, time.Now()); len(got) > 0 {
+				fmt.Fprint(out, InboxText(got))
+				return nil
+			}
+		}
+		time.Sleep(every)
+	}
 }
 
 func showCmd(dir, id string) error {

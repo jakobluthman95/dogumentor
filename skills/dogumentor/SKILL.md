@@ -1,6 +1,6 @@
 ---
 name: dogumentor
-description: Find, write, update, push to Notion or share by secret link the local Markdown documentation kept in the Dogumentor docs folder. Use before starting work on a ticket or change (to find earlier docs with `dgm find`), and whenever documentation, findings, plans, notes or a work summary are written, updated, moved, uploaded to Notion (`dgm notion`), shared by link (`dgm share`) or reviewed in the Dogumentor desktop app (`dgm review`), in any repository. Also use before planning, to ask whether the plan should be reviewed in the Dogumentor desktop app.
+description: Find, write, update, push to Notion or share by secret link the local Markdown documentation kept in the Dogumentor docs folder. Use before starting work on a ticket or change (to find earlier docs with `dgm find`), and whenever documentation, findings, plans, notes or a work summary are written, updated, moved, uploaded to Notion (`dgm notion`), shared by link (`dgm share`) or reviewed in the Dogumentor desktop app (`dgm review`), in any repository. Also use when Dogumentor sends an agent PR review request (a review id starting with `ar-`). Also use before planning, to ask whether the plan should be reviewed in the Dogumentor desktop app.
 ---
 
 # Dogumentor docs
@@ -14,14 +14,15 @@ This file follows the open Agent Skills format (`SKILL.md`). Agents without skil
 Earlier docs often already explain the code, decisions and pitfalls behind a new task. Before you start work on a ticket or a change in a repo, search the docs folder:
 
 ```sh
-dgm find --json --ticket TAP-1234
-dgm find --json --repo web-monorepo fetch headers
+dgm find --json --ticket ABC-1234
+dgm find --json --repo my-repo fetch headers
 ```
 
 - Search with the ticket, the repo (and app, `--app`), and 2–4 key terms from the task. Use `--path` for a folder or file you'll change.
 - `dgm find` is read-only. Results are ranked, say why they matched, and include each doc's agent index: summary, status, PR and caveats. Docs without an index are matched by text, folder and file name.
+- With the MCP tools, `find_docs` runs the same search and also lists matching whiteboards under `boards`, by title, path and the text on them.
 - Read the summary and caveats of the top matches, and open the docs that are relevant.
-- Tell the user which earlier docs you found and how they affect the plan, for example "TAP-4968 notes that interceptors moved to ofetch hooks".
+- Tell the user which earlier docs you found and how they affect the plan, for example "ABC-120 notes that the interceptors moved to the API client".
 
 ## Agent index (every new doc)
 
@@ -29,21 +30,21 @@ Every new doc starts with an **agent index**: YAML frontmatter that lets agents 
 
 ```yaml
 ---
-ticket: TAP-1234                 # if there is one
-repo: web-monorepo               # required: repo folder name
-apps: [web-app]                  # monorepo apps or packages involved
+ticket: ABC-1234                 # if there is one
+repo: my-repo                    # required: repo folder name
+apps: [web]                      # monorepo apps or packages involved
 type: investigation              # required: investigation | plan | summary | how-to | reference | bug
 status: in-progress              # required: in-progress | done | regressed | abandoned | superseded
 summary: >                       # required: 1–3 sentences, what was done or found, and how
-  Replaced axios with Nuxt $fetch in web-app; api-sdk keeps its HttpAdapter.
-keywords: [axios, fetch, ofetch] # required: terms someone would search for
+  Replaced axios with the built-in fetch in the web app; the api package keeps its adapter.
+keywords: [axios, fetch]         # required: terms someone would search for
 paths: [packages/http]           # key files or folders changed or studied
-branch: tap-1234-remove-axios
-pr: 1787                         # number or URL, once there is one
+branch: abc-1234-remove-axios
+pr: 42                           # number or URL, once there is one
 caveats:                         # what future work must know
-  - Interceptors moved to ofetch hooks (onRequest, onResponseError)
-related: [TAP-4398]              # tickets or doc paths
-builds_on: [TAP-4968]            # earlier work this relies on (confirmed with the user, see below)
+  - Interceptors moved to the API client
+related: [ABC-98]                # tickets or doc paths
+builds_on: [ABC-120]             # earlier work this relies on (confirmed with the user, see below)
 verification:                    # how the work was checked
   - Unit tests in packages/http; manually tested login in staging
 merged: 2026-11-27               # when the PR merged
@@ -51,7 +52,7 @@ issues: []                       # problems found later: {ticket, found, note, f
 created: 2026-11-27
 updated: 2026-11-27              # required
 ---
-# 🔍 TAP-1234: Remove axios from web-app
+# 🔍 ABC-1234: Remove axios from the web app
 ```
 
 - The summary says **what** and **how**, not just the topic.
@@ -215,12 +216,15 @@ The Dogumentor desktop app lets the user comment on selected passages of a plan 
 | Get a plan reviewed | `review_plan`, then `wait_for_review` | `dgm review plan <file or ->` |
 | Get your code changes reviewed | `review_code`, then `wait_for_review` | `dgm review code [--base <branch>]` |
 | Pick up reviews the user sent from the app | `pending_reviews` | `dgm review inbox` |
+| Be woken when the user sends a review | | `dgm review watch`, in the background |
 | Read one review again | | `dgm review show <id>` |
+| Show a doc or a board in the app | `open_in_app` | |
 
 - **Waiting for a decision:** `wait_for_review` returns within a minute. While the status is `waiting`, call it again; the user may take a while. The shell commands wait until the user decides, so run them in the background with a long timeout if your tools allow it, and don't kill them to finish early.
 - **Approved:** go ahead. **Changes:** first tell the user briefly that you got their comments and what you'll change, then address every comment; for a plan, revise it and review the new version (`review_plan` with `previous_review_id`). **Dismissed:** ask the user how to continue.
 - **Code review comments** come with the file, the lines and the code they refer to, and say when a comment came from a reviewer on the pull request. Fix each one, then call `review_code` again so the user sees what changed since their review.
 - **Reviews sent from the app:** check `pending_reviews` (or `dgm review inbox`) at the start of a task, and whenever a tool result says reviews are waiting. Address each comment. The usual rules for docs still apply: only edit docs you created, and ask first otherwise.
+- **Reviews that arrive by themselves:** for agents with a session inbox, the app posts a review straight into your session, so it may arrive as a new message while you're idle. Treat it like a review from `pending_reviews`. Other agents that wake up when a background command finishes can keep `dgm review watch` running in the background: it exits and prints the review when one arrives. Start it again afterwards.
 
 **Before planning:** with the other pre-planning questions (such as whether the plan should be documented), ask whether the user wants to review the plan in the Dogumentor desktop app or in the editor.
 
@@ -231,3 +235,21 @@ Some agents can open their plans in the app by themselves when plan mode ends (`
 ### Writing docs through the MCP tools
 
 When you have the Dogumentor MCP tools, start docs with `new_doc` and change them with `update_doc` (pass the `hash` from `read_doc`), instead of writing files in the docs folder yourself. `update_doc` only accepts docs created through Dogumentor; for any other doc, ask the user first. Run `check_doc` before you report a doc as done.
+
+### Whiteboards
+
+The app has Excalidraw whiteboards that you and the user can both draw on. Use them when the user asks for a drawing, diagram, sketch or whiteboard, or sends you a board from the app (the message names it and what they want).
+
+- **Make one** with `new_board` (or `dgm board new`). Give a `path` in the docs folder ending in `.excalidraw`, placed like docs (`{repo}/{name}.excalidraw`, `TICKET-123-slug.excalidraw` with a ticket). Without a path it's an unsaved draft the user can save later.
+- **Mermaid or shapes:** use `mermaid` for flowcharts, sequence and class diagrams; it becomes editable shapes. For free layouts, use element skeletons: `{type: "rectangle", id: "api", x: 0, y: 0, width: 160, height: 80, label: {text: "API"}}`, and arrows `{type: "arrow", start: {id: "api"}, end: {id: "db"}, label: {text: "reads"}}` (arrows are routed between their ends). Give elements short, stable ids so you can change them later.
+- **Look before you change:** `read_board` (or `dgm board show`) lists the elements with their ids, text, position and arrow ends, and returns a PNG. Change with `update_board` (or `dgm board edit`) and the `hash` from your last read or change: `add` (skeletons or Mermaid), `update` (by `ids`, with `set`), `delete` (by `ids`) or `replace_all`. If the user has the board open, your change merges with theirs. If the board changed since your read, the change still goes through unless the user changed the elements it touches; the result names what changed, so look at it before your next change.
+- **Check the PNG** every tool returns, and fix overlaps, cut-off text or arrows in the wrong place.
+- **Show it:** when the board is ready for the user to look at, `open_in_app` opens it in the app.
+- `update_board` only changes boards made through Dogumentor; for any other board, ask the user first.
+- **Export** with `export_board`: a PNG, SVG or `.excalidraw` file outside the docs folder, or `doc` to add an image of the board to a doc created through Dogumentor. That image is kept up to date when the board changes.
+
+### Agent PR reviews
+
+The user can have an agent review a branch or a pull request from the app's code review, with **Agent review**. Requests come as a message ("Dogumentor asks you to review …") with a review id (`ar-…`) and a context folder. **Only review when such a request arrives**, because Dogumentor refuses progress and verdicts without one.
+
+Follow [code-review.md](code-review.md), the review guide. The request also points to a copy of it in its context folder, which may be the user's own edited version: follow that copy when they differ. Call `start_review` first: it returns the instructions for the review, the user's own ones for the repo included, in the order to follow them. The guide says what to read first, what to look for, how to report each step with `review_progress`, and how to build the verdict for `submit_verdict`. Don't change files, and don't post anything on GitHub.

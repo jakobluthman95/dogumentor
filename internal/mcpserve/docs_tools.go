@@ -19,8 +19,8 @@ import (
 type NewDocIn struct {
 	Type     string            `json:"type" jsonschema:"investigation, plan, summary, bug, how-to or reference"`
 	Slug     string            `json:"slug" jsonschema:"short kebab-case name, such as fetch-header-bug"`
-	Ticket   string            `json:"ticket,omitempty" jsonschema:"ticket key such as TAP-1234"`
-	Repo     string            `json:"repo" jsonschema:"the repo's folder name, such as web-monorepo"`
+	Ticket   string            `json:"ticket,omitempty" jsonschema:"ticket key such as ABC-1234"`
+	Repo     string            `json:"repo" jsonschema:"the repo's folder name, such as my-repo"`
 	App      string            `json:"app,omitempty" jsonschema:"app or package within a monorepo"`
 	Branch   string            `json:"branch,omitempty"`
 	Title    string            `json:"title,omitempty" jsonschema:"H1 title (default: from the slug)"`

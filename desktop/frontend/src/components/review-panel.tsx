@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronRight, Copy, History, Loader2, MessageSquare, Pencil, Send, Trash2, X } from "lucide-react";
+import { TargetName, TargetOptions } from "@/components/target-options";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -7,12 +8,22 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Decision, Kind, Origin, type Attachment, type Comment, type Review, type Target } from "@/lib/api";
 import { CommentEditor, ImageThumb } from "@/components/comment-editor";
 import { cn } from "@/lib/utils";
 import { LearnMore } from "@/components/learn-more";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 const anyAgent = "__any__";
 
@@ -34,6 +45,7 @@ type Props = {
   onDiscard: () => void;
   onCopy: () => void;
   onClose: () => void;
+  closeLabel?: string;
 };
 
 export function ReviewPanel(props: Props) {
@@ -53,6 +65,14 @@ export function ReviewPanel(props: Props) {
     );
   }
 
+  const [confirmAll, setConfirmAll] = useState(false);
+
+  function removeAll() {
+    props.onChange([], note);
+    props.onSelect(null);
+    setConfirmAll(false);
+  }
+
   function remove(id: string) {
     props.onChange(
       comments.filter((c) => c.id !== id),
@@ -68,7 +88,7 @@ export function ReviewPanel(props: Props) {
         {isPlan ? "Plan review" : "Review"}
         <StatusBadge review={review} />
         {!isPlan && (
-          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={props.onClose} aria-label="Leave review mode">
+          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={props.onClose} aria-label={props.closeLabel ?? "Leave review mode"} title={props.closeLabel ?? "Leave review mode"}>
             <X />
           </Button>
         )}
@@ -97,6 +117,16 @@ export function ReviewPanel(props: Props) {
             </EmptyHeader>
           </Empty>
         ) : (
+          <>
+          <div className="flex items-center gap-2 px-3 pt-3 text-sm">
+            <span className="font-medium">Comments ({comments.length})</span>
+            {open && (
+              <Button variant="ghost" size="sm" className="text-muted-foreground ml-auto h-7 text-xs" onClick={() => setConfirmAll(true)}>
+                <Trash2 />
+                Remove all
+              </Button>
+            )}
+          </div>
           <ol className="grid min-w-0 grid-cols-1 gap-2 p-3">
             {comments.map((c, i) => (
               <CommentCard
@@ -113,7 +143,24 @@ export function ReviewPanel(props: Props) {
               />
             ))}
           </ol>
+          </>
         )}
+        <AlertDialog open={confirmAll} onOpenChange={setConfirmAll}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Remove all {comments.length} comments?</AlertDialogTitle>
+              <AlertDialogDescription>
+                They're removed from this review. The overall note stays. This can't be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={removeAll}>
+                Remove all
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {previous && previous.comments.length > 0 && (
           <PreviousComments previous={previous} onFocusQuote={props.onFocusQuote} />
         )}
@@ -156,14 +203,10 @@ export function ReviewPanel(props: Props) {
             <Label className="text-muted-foreground text-xs font-normal">Send to</Label>
             <Select value={target} onValueChange={setTarget}>
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>{chosen && <TargetName target={chosen} />}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {targets.map((t) => (
-                  <SelectItem key={t.id || anyAgent} value={t.id || anyAgent}>
-                    {t.label}
-                  </SelectItem>
-                ))}
+                <TargetOptions targets={targets} anyValue={anyAgent} />
               </SelectContent>
             </Select>
             {chosen && <p className="text-muted-foreground text-xs">Arrives {chosen.delivery}.</p>}

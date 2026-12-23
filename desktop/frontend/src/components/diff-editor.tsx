@@ -1,15 +1,9 @@
-import { useState } from "react";
-import { DiffEditor, loader } from "@monaco-editor/react";
-import * as monaco from "monaco-editor/editor/editor.api";
-import "monaco-editor/languages/definitions/markdown/register";
-import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import { useMemo, useState } from "react";
+import { MultiFileDiff, type FileDiffOptions } from "@pierre/diffs/react";
 import { useTheme } from "next-themes";
-import { editorTheme } from "@/lib/monaco-theme";
 import { Columns2, Rows2 } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
-loader.config({ monaco });
+import { diffThemes, diffThemeType } from "@/lib/diff-theme";
 
 type Props = {
   original: string;
@@ -23,6 +17,18 @@ export default function MarkdownDiff({ original, modified, originalLabel, modifi
   const { resolvedTheme } = useTheme();
   const [layout, setLayout] = useState<"split" | "inline">("split");
   const same = original === modified;
+  const options = useMemo<FileDiffOptions<undefined, undefined>>(
+    () => ({
+      theme: diffThemes,
+      themeType: diffThemeType(resolvedTheme),
+      diffStyle: layout === "split" ? "split" : "unified",
+      disableFileHeader: true,
+      overflow: "wrap",
+      expandUnchanged: true,
+      lineDiffType: "word-alt",
+    }),
+    [resolvedTheme, layout],
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -49,27 +55,8 @@ export default function MarkdownDiff({ original, modified, originalLabel, modifi
         </ToggleGroup>
       </div>
       {note && <p className="text-muted-foreground border-b px-4 py-2 text-xs">{note}</p>}
-      <div className="min-h-0 flex-1">
-        <DiffEditor
-          original={original}
-          modified={modified}
-          language="markdown"
-          theme={editorTheme(resolvedTheme)}
-          options={{
-            readOnly: true,
-            originalEditable: false,
-            renderSideBySide: layout === "split",
-            useInlineViewWhenSpaceIsLimited: false,
-            wordWrap: "on",
-            diffWordWrap: "on",
-            minimap: { enabled: false },
-            scrollBeyondLastLine: false,
-            renderOverviewRuler: false,
-            fontSize: 13,
-            lineNumbersMinChars: 3,
-            automaticLayout: true,
-          }}
-        />
+      <div className="dgm-diff dgm-diff-doc min-h-0 flex-1 overflow-auto">
+        <MultiFileDiff oldFile={{ name: "doc.md", contents: original }} newFile={{ name: "doc.md", contents: modified }} options={options} />
       </div>
     </div>
   );

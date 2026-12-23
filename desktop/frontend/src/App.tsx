@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Browser, Events } from "@wailsio/runtime";
 import { toast } from "sonner";
 import {
@@ -18,6 +18,7 @@ import {
   ListChecks,
   Loader2,
   MessageSquare,
+  PenTool,
   Send,
   SquarePen,
   Wrench,
@@ -49,13 +50,18 @@ import { PlanView } from "@/components/plan-view";
 import { HelpView } from "@/components/help-view";
 import { SetupView } from "@/components/setup-view";
 import { CodeReviewView } from "@/components/code-review-view";
-import { SettingsDialog } from "@/components/settings-dialog";
+import { SettingsDialog, type SettingsSection } from "@/components/settings-dialog";
+import { ReviewRequests } from "@/components/review-requests";
+import { useReviewRequests } from "@/lib/use-review-requests";
 import { UpdateButton } from "@/components/update-button";
 import { FirstRun } from "@/components/first-run";
+import { BoardList } from "@/components/board-list";
+import { handleBoardRequest, warmUpWhenIdle } from "@/lib/excalidraw";
 import type { Section } from "@/components/activity-rail";
 import { useAddRepo } from "@/components/repo-picker";
 import { onOpenHelp, openHelp, type HelpTarget } from "@/lib/help";
 import {
+  BoardService,
   Decision,
   DocsService,
   errorMessage,
@@ -68,6 +74,7 @@ import {
   CodeReviewService,
   CheckState,
   type RepoStatus,
+  type BoardList as BoardListData,
   type DiffView,
   type Doc,
   type DocFile,
@@ -81,6 +88,7 @@ import { resolveRel } from "@/lib/tree";
 import { dateTime, relativeTime } from "@/lib/format";
 
 const MarkdownDiff = lazy(() => import("@/components/diff-editor"));
+const WhiteboardView = lazy(() => import("@/components/whiteboard-view"));
 
 type View = "preview" | "notion" | "version";
 
@@ -110,7 +118,7 @@ export default function App() {
   const [section, setSectionState] = useState<Section>(() => {
     try {
       const v = localStorage.getItem("dgm.section");
-      return v === "reviews" || v === "code" ? v : "docs";
+      return v === "reviews" || v === "code" || v === "boards" ? v : "docs";
     } catch {
       return "docs";
     }
@@ -127,6 +135,8 @@ export default function App() {
   const [publishing, setPublishing] = useState({ notion: false, github: false });
   const shareRef = useRef<ShareHandle>(null);
   const [repos, setRepos] = useState<RepoStatus[]>([]);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
+  const { data: requests } = useReviewRequests();
   const [suggestedRepos, setSuggestedRepos] = useState<string[]>([]);
   const loadRepos = useCallback(() => {
     CodeReviewService.Repos().then((r) => setRepos(r ?? []));
@@ -138,9 +148,31 @@ export default function App() {
   const [plans, setPlans] = useState<Review[]>([]);
   const [targets, setTargets] = useState<Target[]>([]);
   const [sinceReview, setSinceReview] = useState<{ html: string; when: string } | null>(null);
+  const [board, setBoard] = useState<string | null>(null);
+  const [boardKey, setBoardKey] = useState(0);
+  const [boards, setBoards] = useState<BoardListData>({ boards: [], drafts: [] });
+  const loadBoards = useCallback(() => BoardService.List().then((b) => b && setBoards(b)), []);
+  const openBoard = useCallback((ref: string) => {
+    setBoard(ref);
+    setBoardKey((k) => k + 1);
+    setSelected(null);
+    setPlan(null);
+    setScreen(null);
+  }, []);
+  const newBoard = useCallback(async () => {
+    try {
+      const f = await BoardService.New();
+      await loadBoards();
+      openBoard(f.ref);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }, [loadBoards, openBoard]);
   const rv = useReview(review);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const boardRef = useRef(board);
+  boardRef.current = board;
   const openIds = useRef({ review: review?.id, plan: plan?.id });
   openIds.current = { review: review?.id, plan: plan?.id };
 
@@ -165,6 +197,7 @@ export default function App() {
         setPlan(r);
         setSelected(null);
         setScreen(null);
+        setBoard(null);
       })
       .catch((err) => toast.error(errorMessage(err)));
   }, []);
@@ -178,6 +211,8 @@ export default function App() {
     loadStatuses();
     loadReviews();
     loadRepos();
+    loadBoards();
+    const offWarm = warmUpWhenIdle();
     SetupService.Checks().then((c) => {
       setSetupProblems((c ?? []).filter((x) => x.state === CheckState.CheckProblem).length);
       const ok = (name: string) => (c ?? []).some((x) => x.name === name && x.state === CheckState.CheckOK);
@@ -191,7 +226,15 @@ export default function App() {
       document.head.appendChild(style);
     });
     const offs = [
-      Events.On("docs:tree", () => loadFiles()),
+      Events.On("docs:tree", () => {
+        loadFiles();
+        loadBoards();
+      }),
+      Events.On("boards:changed", () => loadBoards()),
+      Events.On("boards:request", (ev) => {
+        const { id, request } = JSON.parse(ev.data as string);
+        void handleBoardRequest(id, request).finally(() => loadBoards());
+      }),
       Events.On("status:changed", () => loadStatuses()),
       Events.On("review:changed", async (ev) => {
         const id = ev.data as string;
@@ -224,6 +267,22 @@ export default function App() {
           setSection("reviews");
         }
       }),
+      Events.On("app:open", (ev) => {
+        const { kind, ref } = JSON.parse(ev.data as string) as { kind: "doc" | "board"; ref: string };
+        setSettingsOpen(false);
+        setScreen(null);
+        setPlan(null);
+        if (kind === "board") {
+          setSection("boards");
+          setSelected(null);
+          void loadBoards();
+          if (boardRef.current !== ref) openBoard(ref);
+        } else {
+          setSection("docs");
+          loadFiles();
+          setSelected(ref);
+        }
+      }),
       Events.On("docs:changed", (ev) => {
         const rel = ev.data as string;
         if (rel === selectedRef.current) {
@@ -235,13 +294,14 @@ export default function App() {
     return () => {
       offs.forEach((off) => off());
       offHelp();
+      offWarm();
     };
-  }, [loadFiles, loadStatuses, loadDoc, loadVersions, loadReviews]);
+  }, [loadFiles, loadStatuses, loadDoc, loadVersions, loadReviews, loadBoards, openBoard, setSection]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
-      const next = ({ "1": "docs", "2": "reviews", "3": "code" } as const)[e.key as "1" | "2" | "3"];
+      const next = ({ "1": "docs", "2": "reviews", "3": "code", "4": "boards" } as const)[e.key as "1" | "2" | "3" | "4"];
       if (!next) return;
       e.preventDefault();
       setSection(next);
@@ -263,6 +323,7 @@ export default function App() {
     }
     setPlan(null);
     setScreen(null);
+    setBoard(null);
     loadDoc(selected);
     loadVersions(selected);
     ReviewService.Active(selected).then((r) => {
@@ -366,6 +427,19 @@ export default function App() {
     }
   }
 
+  const folders = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of files) {
+      const i = f.rel.lastIndexOf("/");
+      if (i > 0) set.add(f.rel.slice(0, i));
+    }
+    for (const b of boards.boards ?? []) {
+      const i = b.ref.lastIndexOf("/");
+      if (i > 0) set.add(b.ref.slice(0, i));
+    }
+    return [...set].sort();
+  }, [files, boards.boards]);
+
   const showNotion = publishing.notion || !!page;
   const showShare = publishing.github || !!shared;
 
@@ -402,11 +476,33 @@ export default function App() {
         }}
         onAddRepo={addRepo.start}
         onAddSuggested={(p) => addRepo.add([p])}
+        boards={<BoardList list={boards} selected={board} onSelect={openBoard} onNew={newBoard} />}
+        requestCount={(requests?.requests ?? []).filter((r) => !r.imported).length}
+        reviewRequests={
+          <ReviewRequests
+            activeRoot={screen?.kind === "code" ? screen.root : null}
+            onOpen={(root) => {
+              setPlan(null);
+              setSelected(null);
+              setBoard(null);
+              setSection("code");
+              setScreen({ kind: "code", root });
+            }}
+            onOpenSettings={() => {
+              setSettingsSection("requests");
+              setSettingsOpen(true);
+            }}
+          />
+        }
       />
       {addRepo.dialog}
       <SettingsDialog
         open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        initialSection={settingsSection}
+        onOpenChange={(o) => {
+          setSettingsOpen(o);
+          if (!o) setSettingsSection(undefined);
+        }}
         onReposChanged={loadRepos}
         onRunSetup={() => {
           setSettingsOpen(false);
@@ -451,6 +547,16 @@ export default function App() {
               {plan.cwd && <span className="text-muted-foreground truncate text-sm">{basename(plan.cwd)}</span>}
               <div className="no-drag ml-auto">
                 <IconButton label="Close plan" onClick={() => setPlan(null)}>
+                  <X />
+                </IconButton>
+              </div>
+            </>
+          ) : board ? (
+            <>
+              <PenTool className="text-muted-foreground size-4 shrink-0" />
+              <span className="text-sm font-medium">Whiteboard</span>
+              <div className="no-drag ml-auto">
+                <IconButton label="Close board" onClick={() => setBoard(null)}>
                   <X />
                 </IconButton>
               </div>
@@ -549,6 +655,41 @@ export default function App() {
           />
         ) : plan ? (
           <PlanView key={plan.id} plan={plan} />
+        ) : board ? (
+          <Suspense fallback={<Spinner />}>
+            <WhiteboardView
+              key={boardKey}
+              boardRef={board}
+              docs={files}
+              folders={folders}
+              onRefChange={(ref) => {
+                loadBoards();
+                setBoard(ref);
+              }}
+              onClosed={() => {
+                loadBoards();
+                setBoard(null);
+              }}
+            />
+          </Suspense>
+        ) : !doc && section === "boards" ? (
+          <Empty className="flex-1">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <PenTool />
+              </EmptyMedia>
+              <EmptyTitle>No board open</EmptyTitle>
+              <EmptyDescription>
+                Pick a board in the sidebar or start a new one. Your agent can draw on boards too, from Mermaid or shapes.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button size="sm" onClick={newBoard}>
+                <PenTool />
+                New whiteboard
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : !doc ? (
           <Empty className="flex-1">
             <EmptyHeader>

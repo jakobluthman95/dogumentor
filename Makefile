@@ -2,7 +2,7 @@ BIN ?= $(HOME)/.local/bin/dgm
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build install desktop desktop-dev desktop-app desktop-install bundle-cli
+.PHONY: build install desktop desktop-dev desktop-app desktop-install desktop-dev-install bundle-cli
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o dgm .
@@ -46,3 +46,16 @@ desktop-install: desktop-app
 	rm -rf "$(APP_DIR)/Dogumentor.app"
 	cp -R desktop/bin/Dogumentor.app "$(APP_DIR)/Dogumentor.app"
 	@echo "installed $(APP_DIR)/Dogumentor.app"
+
+# A local build for development only: Safari's Web Inspector (right-click →
+# Inspect) and the debug bridge (contrib/dev/debug.sh) are switched on.
+# Releases never use these tags.
+DEV_TAGS := devtools,dgmdebug
+
+desktop-dev-install:
+	cd desktop && PATH="$(HOME)/go/bin:$$PATH" wails3 task darwin:package EXTRA_TAGS=$(DEV_TAGS)
+	$(MAKE) bundle-cli APP=desktop/bin/Dogumentor.app
+	mkdir -p "$(APP_DIR)"
+	rm -rf "$(APP_DIR)/Dogumentor.app"
+	cp -R desktop/bin/Dogumentor.app "$(APP_DIR)/Dogumentor.app"
+	@echo "installed $(APP_DIR)/Dogumentor.app (dev build: inspector and debug bridge on)"
